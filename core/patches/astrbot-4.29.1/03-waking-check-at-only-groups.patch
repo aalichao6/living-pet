@@ -1,0 +1,44 @@
+# Patch: 03-waking-check-at-only-groups.patch
+# Target: astrbot/core/pipeline/waking_check/stage.py (astrbot==4.29.1)
+# License: AGPL-3.0-or-later
+# Purpose: Enforce strict @/Reply waking check for configured at_only_groups.json in AstrBot data path.
+--- a/astrbot/core/pipeline/waking_check/stage.py
++++ b/astrbot/core/pipeline/waking_check/stage.py
+@@ -236,6 +236,37 @@
+         event.set_extra("activated_handlers", activated_handlers)
+         event.set_extra("handlers_parsed_params", handlers_parsed_params)
+ 
++        # 只认 @ 的群：最后再判一次（handler 循环会把 is_wake 设回去）
++        try:
++            import json as _json
++            import os as _os
++
++            from astrbot.core.utils.astrbot_path import get_astrbot_data_path as _get_data_path
++
++            _path = _os.path.join(_get_data_path(), "at_only_groups.json")
++            _only = set()
++            if _os.path.isfile(_path):
++                with open(_path, encoding="utf-8-sig") as _fp:
++                    _only = {str(x) for x in _json.load(_fp) if str(x).strip()}
++            if not event.is_private_chat() and str(event.get_group_id()) in _only:
++                _hit = False
++                for _m in event.get_messages():
++                    if isinstance(_m, At) and str(_m.qq) == str(event.get_self_id()):
++                        _hit = True
++                        break
++                    if isinstance(_m, AtAll) and not self.ignore_at_all:
++                        _hit = True
++                        break
++                    if isinstance(_m, Reply) and str(_m.sender_id) == str(event.get_self_id()):
++                        _hit = True
++                        break
++                if not _hit:
++                    is_wake = False
++                    event.is_at_or_wake_command = False
++                    event.is_wake = False
++        except Exception as _e:
++            logger.warning(f"at_only_groups 判定失败: {_e}")
++
+         if is_wake:
+             self._umo_auto_name_recorder.schedule(event)
+         else:

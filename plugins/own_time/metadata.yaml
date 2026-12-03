@@ -1,0 +1,6 @@
+name: own_time
+display_name: 小鲸鲸的自主时间
+desc: 在主人私聊回复后或心跳醒来时，自行选择工作区创作、公开查阅或其他行动，也可以休息。
+author: Codex
+version: 1.2.5
+astrbot_version: '>=4.29.1'

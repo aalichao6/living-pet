@@ -1,0 +1,7 @@
+{
+  "name": "living-pet-home",
+  "productName": "living-pet Room",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.cjs"
+}

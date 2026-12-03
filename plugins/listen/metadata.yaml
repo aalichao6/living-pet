@@ -1,0 +1,6 @@
+name: listen
+display_name: 小鲸鲸的耳朵
+desc: 主人私聊离线转写，以及按需开启的持续陪看陪听。
+author: Codex
+version: 1.1.1
+astrbot_version: '>=4.29.1'

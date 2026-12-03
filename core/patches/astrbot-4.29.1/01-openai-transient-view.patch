@@ -1,0 +1,99 @@
+# Patch: 01-openai-transient-view.patch
+# Target: astrbot/core/provider/sources/openai_source.py (astrbot==4.29.1)
+# License: AGPL-3.0-or-later
+# Purpose: Enable supports_transient_view and _send_prepared hook on OpenAI provider without mutating persisted history.
+--- a/astrbot/core/provider/sources/openai_source.py
++++ b/astrbot/core/provider/sources/openai_source.py
+@@ -50,6 +50,7 @@
+     "OpenAI API Chat Completion 提供商适配器",
+ )
+ class ProviderOpenAIOfficial(Provider):
++    supports_transient_view = True
+     _ERROR_TEXT_CANDIDATE_MAX_CHARS = 4096
+ 
+     @classmethod
+@@ -529,6 +530,12 @@
+             )
+         payloads["messages"] = final
+ 
++    async def _send_prepared(self, payloads, transient_view, **options):
++        send = self.client.chat.completions.create
++        if transient_view is None:
++            return await send(**payloads, **options)
++        return await transient_view.create(send, payloads, **options)
++
+     async def _query(
+         self,
+         payloads: dict,
+@@ -536,6 +543,7 @@
+         *,
+         request_max_retries: int | None = None,
+         conversation_id: str | None = None,
++        transient_view=None,
+     ) -> LLMResponse:
+         if tools:
+             model = payloads.get("model", "").lower()
+@@ -569,8 +577,8 @@
+ 
+         completion = await retry_provider_request(
+             "OpenAI",
+-            lambda: self.client.chat.completions.create(
+-                **payloads,
++            lambda: self._send_prepared(
++                payloads, transient_view,
+                 stream=False,
+                 extra_body=extra_body,
+                 extra_headers=build_conversation_headers(conversation_id),
+@@ -596,6 +604,7 @@
+         *,
+         request_max_retries: int | None = None,
+         conversation_id: str | None = None,
++        transient_view=None,
+     ) -> AsyncGenerator[LLMResponse, None]:
+         """流式查询API，逐步返回结果"""
+         if tools:
+@@ -629,8 +638,8 @@
+ 
+         stream = await retry_provider_request(
+             "OpenAI",
+-            lambda: self.client.chat.completions.create(
+-                **payloads,
++            lambda: self._send_prepared(
++                payloads, transient_view,
+                 stream=True,
+                 extra_body=extra_body,
+                 extra_headers=build_conversation_headers(conversation_id),
+@@ -1206,6 +1215,7 @@
+         **kwargs,
+     ) -> LLMResponse:
+         conversation_id = kwargs.pop("conversation_id", None)
++        transient_view = kwargs.pop("transient_view", None)
+         payloads, context_query = await self._prepare_chat_payload(
+             prompt,
+             image_urls,
+@@ -1231,7 +1241,7 @@
+         for retry_cnt in range(max_retries):
+             try:
+                 self.client.api_key = chosen_key
+-                query_kwargs = {}
++                query_kwargs = {"transient_view": transient_view} if transient_view is not None else {}
+                 if conversation_id:
+                     query_kwargs["conversation_id"] = conversation_id
+                 llm_response = await self._query(
+@@ -1289,6 +1299,7 @@
+     ) -> AsyncGenerator[LLMResponse, None]:
+         """流式对话，与服务商交互并逐步返回结果"""
+         conversation_id = kwargs.pop("conversation_id", None)
++        transient_view = kwargs.pop("transient_view", None)
+         payloads, context_query = await self._prepare_chat_payload(
+             prompt,
+             image_urls,
+@@ -1312,7 +1323,7 @@
+         for retry_cnt in range(max_retries):
+             try:
+                 self.client.api_key = chosen_key
+-                query_kwargs = {}
++                query_kwargs = {"transient_view": transient_view} if transient_view is not None else {}
+                 if conversation_id:
+                     query_kwargs["conversation_id"] = conversation_id
+                 async for response in self._query_stream(

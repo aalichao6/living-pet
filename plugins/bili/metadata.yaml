@@ -1,0 +1,6 @@
+name: bili
+display_name: 小鲸鲸逛B站
+desc: 用小鲸鲸的账号逛首页、实播视频和番剧、核对历史，查看并回复@我的和私信。
+author: Codex
+version: 1.2.8
+astrbot_version: '>=4.29.1'

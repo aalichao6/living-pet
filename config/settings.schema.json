@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "living-pet Unified Settings Schema",
+  "type": "object",
+  "required": ["identity", "paths", "autonomy", "services", "high_privilege"],
+  "properties": {
+    "identity": {
+      "type": "object",
+      "properties": {
+        "bot_name": { "type": "string", "default": "小宠" },
+        "bot_nickname": { "type": "string", "default": "小宠" },
+        "bot_qq": { "type": "string", "default": "" },
+        "persona_id": { "type": "string", "default": "default" },
+        "wake_names": { "type": "array", "items": { "type": "string" } },
+        "owner_name": { "type": "string", "default": "主人" },
+        "owner_qq": { "type": "string", "default": "" },
+        "companion_name": { "type": "string", "default": "家人" },
+        "trusted_private_users": { "type": "array", "items": { "type": "string" } },
+        "buddy_bot_ids": { "type": "array", "items": { "type": "string" } },
+        "allowed_groups": { "type": "object", "additionalProperties": { "type": "string" } },
+        "voice_groups": { "type": "array", "items": { "type": "string" } },
+        "at_only_groups": { "type": "array", "items": { "type": "string" } },
+        "person_aliases": { "type": "object", "additionalProperties": { "type": "string" } },
+        "bili_owner_uid": { "type": "string", "default": "" },
+        "bili_self_uid": { "type": "string", "default": "" }
+      }
+    },
+    "paths": { "type": "object" },
+    "autonomy": {
+      "type": "object",
+      "properties": {
+        "own_time_enabled": { "type": "boolean", "default": false },
+        "heartbeat_enabled": { "type": "boolean", "default": false },
+        "timezone": { "type": "string", "default": "Asia/Shanghai" },
+        "quiet_hours": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+        "daily_budget_cny": { "type": "number", "minimum": 0 },
+        "panic_stop": { "type": "boolean", "default": false }
+      }
+    },
+    "services": { "type": "object" },
+    "binaries": { "type": "object" },
+    "paint": { "type": "object" },
+    "high_privilege": { "type": "object" }
+  }
+}

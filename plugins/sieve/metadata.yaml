@@ -1,0 +1,4 @@
+name: sieve
+desc: 筛子：把历史里值得记的一句挑出来，变成史条目（先 dry，不落库）
+author: 鲸鲸
+version: 0.1.0

@@ -1,0 +1,52 @@
+# Patch: 05-sqlite-cron-cas-append.patch
+# Target: astrbot/core/db/sqlite.py (astrbot==4.29.1)
+# License: AGPL-3.0-or-later
+# Purpose: Add optimistic CAS append_cron_history to prevent background cron summaries from overwriting live chats.
+--- a/astrbot/core/db/sqlite.py
++++ b/astrbot/core/db/sqlite.py
+@@ -8,7 +8,7 @@
+ from pathlib import Path
+ 
+ from deprecated import deprecated
+-from sqlalchemy import CursorResult, Row, case, literal, not_
++from sqlalchemy import CursorResult, Row, Text, case, cast, literal, not_
+ from sqlalchemy.dialects.sqlite import dialect as sqlite_dialect
+ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+@@ -648,6 +648,36 @@
+                 query = query.values(**values)
+                 await session.execute(query)
+         return await self.get_conversation_by_id(cid)
++
++    async def append_cron_history(
++        self, cid, umo, initial_history, initial_revision, entries, *, is_current,
++    ) -> str:
++        """Append only while the current conversation still extends the cron snapshot."""
++        content = col(ConversationV2.content)
++        raw = cast(content, Text)
++        same_conversation = (
++            col(ConversationV2.conversation_id) == cid,
++            col(ConversationV2.user_id) == umo,
++        )
++        async with self.get_db() as session:
++            async with session.begin():
++                row = (await session.execute(select(content, raw.label("raw_history"), ConversationV2.updated_at)
++                                              .where(*same_conversation))).one_or_none()
++                if row is None or not await is_current():
++                    return "conversation_changed"
++                latest, serialized, revision = row
++                latest = [] if latest is None else latest
++                if (not isinstance(latest, list) or latest[:len(initial_history)] != initial_history
++                        or (not initial_history and revision != initial_revision)):
++                    return "history_replaced"
++                expected_content = raw.is_(None) if serialized is None else raw == serialized
++                applied = await session.execute(
++                    update(ConversationV2)
++                    .where(*same_conversation, expected_content, col(ConversationV2.updated_at) == revision)
++                    .values(content=[*latest, *entries])
++                    .execution_options(synchronize_session=False)
++                )
++                return "appended" if applied.rowcount == 1 else "concurrent_update"
+ 
+     async def delete_conversation(self, cid) -> None:
+         async with self.get_db() as session:

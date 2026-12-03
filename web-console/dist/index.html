@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>living-pet · 可视化管理控制台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">LP</div>
+        <div class="brand-text">
+          <strong id="brandName">living-pet</strong>
+          <span>本地管理控制台</span>
+        </div>
+      </div>
+
+      <nav class="nav" id="sidebarNav" aria-label="主导航">
+        <button class="nav-item active" data-route="overview">
+          <span class="nav-dot"></span>总览与费用防护
+        </button>
+        <button class="nav-item" data-route="settings">
+          <span class="nav-dot"></span>全局配置与密钥
+        </button>
+        <button class="nav-item" data-route="persona">
+          <span class="nav-dot"></span>人格与工具手册
+        </button>
+        <button class="nav-item" data-route="memory">
+          <span class="nav-dot"></span>三层记忆与识海
+        </button>
+        <button class="nav-item" data-route="room">
+          <span class="nav-dot"></span>房间与衣柜
+        </button>
+        <button class="nav-item" data-route="creative">
+          <span class="nav-dot"></span>日记、画册与素材
+        </button>
+        <button class="nav-item" data-route="plugins">
+          <span class="nav-dot"></span>36 插件矩阵
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sandbox-pill">
+          <span class="pill-dot ok"></span>
+          <span>沙箱仅限 ./home/</span>
+        </div>
+        <p class="sidebar-note">仅监听 127.0.0.1 · 零侵入主对话链</p>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="status-pills" id="portPills">
+            <span class="status-pill"><i class="dot"></i>AstrBot</span>
+            <span class="status-pill"><i class="dot"></i>OneBot</span>
+            <span class="status-pill"><i class="dot"></i>房间</span>
+          </div>
+          <div class="meter-pills" id="meterPills">
+            <span class="chip mono" id="topSpendChip">今日 ¥0.00 / ¥5.00</span>
+            <span class="chip mono" id="topCacheChip">缓存 --</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button id="btnRefresh" class="btn btn-ghost btn-sm" title="刷新当前视图">刷新</button>
+          <button id="btnTheme" class="btn btn-ghost btn-sm" title="切换浅色/深色主题">深色模式</button>
+          <button id="btnPanic" class="btn btn-danger btn-sm">一键急停</button>
+        </div>
+      </header>
+
+      <div id="panicBanner" class="panic-banner" hidden>
+        <div>
+          <strong>紧急熔断（Panic Stop）已生效</strong>
+          <span>所有自主时间与心跳任务已立即暂停，正常前台对话仍保持可用。</span>
+        </div>
+        <button id="btnResumePanic" class="btn btn-sm btn-outline-light">解除急停</button>
+      </div>
+
+      <main class="content" id="viewRoot">
+        <div class="loading-box">正在连接本地控制台服务…</div>
+      </main>
+    </div>
+  </div>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <div id="modalBackdrop" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <h3 id="modalTitle">确认操作</h3>
+      <p id="modalBody"></p>
+      <div class="modal-actions">
+        <button id="modalCancel" class="btn btn-ghost">取消</button>
+        <button id="modalConfirm" class="btn btn-primary">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+# Patch: 06-cron-manager-safe-persist.patch
+# Target: astrbot/core/cron/manager.py (astrbot==4.29.1)
+# License: AGPL-3.0-or-later
+# Purpose: Persist proactive cron summaries via session lock + append_cron_history while preserving prompt cache prefix.
+--- a/astrbot/core/cron/manager.py
++++ b/astrbot/core/cron/manager.py
+@@ -9,6 +9,7 @@
+ from apscheduler.schedulers.asyncio import AsyncIOScheduler
+ from apscheduler.triggers.cron import CronTrigger
+ from apscheduler.triggers.date import DateTrigger
++from sqlalchemy.exc import OperationalError
+ 
+ from astrbot import logger
+ from astrbot.core.agent.runners.base import AgentState
+@@ -21,7 +22,7 @@
+ from astrbot.core.platform.message_type import MessageType
+ from astrbot.core.provider.entites import ProviderRequest
+ from astrbot.core.utils.config_number import coerce_int_config
+-from astrbot.core.utils.history_saver import persist_agent_history
++from astrbot.core.utils.session_lock import session_lock_manager
+ 
+ if TYPE_CHECKING:
+     from astrbot.core.star.context import Context
+@@ -515,7 +516,12 @@
+         req = ProviderRequest()
+         conv = await _get_session_conv(event=cron_event, plugin_context=self.ctx)
+         req.conversation = conv
++        initial_history = json.loads(conv.history)
+         req.contexts = json.loads(conv.history)
++        initial_row = await self.db.get_conversation_by_id(cid=conv.cid)
++        initial_verified = (isinstance(initial_history, list) and initial_row is not None
++                            and initial_row.user_id == umo
++                            and (initial_row.content or []) == initial_history)
+         cron_job_str = json.dumps(extras.get("cron_job", {}), ensure_ascii=False)
+         req.system_prompt += PROACTIVE_AGENT_CRON_WOKE_SYSTEM_PROMPT
+         # Keep per-run metadata after history so it does not invalidate its cache.
+@@ -559,12 +565,26 @@
+                 f"I finished this job, here is the result: {llm_resp.completion_text}"
+             )
+ 
+-        await persist_agent_history(
+-            self.ctx.conversation_manager,
+-            event=cron_event,
+-            req=req,
+-            summary_note=summary_note,
+-        )
++        if initial_verified:
++            async def is_current():
++                return await self.ctx.conversation_manager.get_curr_conversation_id(umo) == conv.cid
++
++            try:
++                async with session_lock_manager.acquire_lock(umo):
++                    saved = await self.db.append_cron_history(
++                        conv.cid, umo, initial_history, initial_row.updated_at,
++                        [{"role": "user", "content": "Output your last task result below."},
++                         {"role": "assistant", "content": summary_note}],
++                        is_current=is_current,
++                    )
++            except OperationalError as exc:
++                if (getattr(exc.orig, "sqlite_errorcode", 0) & 0xff) not in (5, 6):
++                    raise
++                saved = "concurrent_update"
++        else:
++            saved = "snapshot_changed"
++        if saved != "appended":
++            logger.info("Cron conversation summary skipped (%s)", saved)
+         if not llm_resp:
+             logger.warning("Cron job agent got no response")
+             return

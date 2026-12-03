@@ -1,0 +1,80 @@
+{
+  "identity": {
+    "bot_name": "小宠",
+    "bot_nickname": "小宠",
+    "bot_qq": "",
+    "persona_id": "default",
+    "wake_names": ["小宠"],
+    "owner_name": "主人",
+    "owner_qq": "",
+    "companion_name": "家人",
+    "trusted_private_users": [],
+    "buddy_bot_ids": [],
+    "allowed_groups": {},
+    "voice_groups": [],
+    "at_only_groups": [],
+    "person_aliases": {},
+    "bili_owner_uid": "",
+    "bili_self_uid": ""
+  },
+  "paths": {
+    "astrbot_root": "./runtime/astrbot",
+    "home_root": "./home",
+    "diary_dir": "./home/diary",
+    "drawer_dir": "./home/drawer",
+    "letters_dir": "./home/letters",
+    "companion_diary_dir": "./home/letters/companion_diary",
+    "album_dir": "./home/album",
+    "materials_dir": "./home/materials",
+    "stickers_dir": "./home/stickers",
+    "workspace_dir": "./home/workspace",
+    "room_private_dir": "./runtime/room_private",
+    "manual_file": "./config/manual.default.md"
+  },
+  "autonomy": {
+    "own_time_enabled": false,
+    "heartbeat_enabled": false,
+    "timezone": "Asia/Shanghai",
+    "quiet_hours": ["00:00", "08:00"],
+    "daily_budget_cny": 5.0,
+    "panic_stop": false
+  },
+  "services": {
+    "astrbot_dashboard_url": "http://127.0.0.1:6185",
+    "astrbot_username": "astrbot",
+    "astrbot_password_md5": "",
+    "onebot_http_url": "http://127.0.0.1:3000",
+    "room_host": "127.0.0.1",
+    "room_port": 13110,
+    "console_host": "127.0.0.1",
+    "console_port": 13120,
+    "transient_view_hosts": ["api.deepseek.com"]
+  },
+  "binaries": {
+    "node_bin": "",
+    "ffmpeg_bin": "",
+    "electron_bin": "",
+    "python_bin": ""
+  },
+  "paint": {
+    "modelscope_token": "",
+    "modelscope_image_model": "Qwen/Qwen-Image",
+    "modelscope_edit_model": "Qwen/Qwen-Image-Edit",
+    "modelscope_vlm_model": "Qwen/Qwen2.5-VL-72B-Instruct",
+    "zhipu_api_key": "",
+    "zhipu_image_model": "cogview-3-flash",
+    "zhipu_vlm_model": "glm-4v-flash",
+    "siliconflow_api_key": "",
+    "siliconflow_image_model": "Kwai-Kolors/Kolors",
+    "style_base": "清透水彩手账与彩铅手绘速写本风格，温柔柔和笔触，淡雅水彩晕染，温暖水彩纸纹理插画"
+  },
+  "high_privilege": {
+    "fskit_enabled": false,
+    "fskit_allowed_subdirs": ["diary", "drawer", "letters", "workspace", "album", "materials"],
+    "pc_enabled": false,
+    "pc_app_whitelist": {},
+    "listen_enabled": false,
+    "mc_enabled": false,
+    "mc_pack_dir": ""
+  }
+}

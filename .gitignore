@@ -1,0 +1,87 @@
+# === Local-Only Redline Fingerprints & Sync Maps (NEVER COMMIT) ===
+.local-*
+*.local.json
+*.local.yaml
+*.local.md
+
+# === Single-Repo Runtime & Pet Personal Home Sandbox (NEVER COMMIT) ===
+runtime/
+home/
+data/
+logs/
+temp/
+tmp/
+
+# === Secrets, Credentials & Session States (NEVER COMMIT) ===
+.env
+.env.*
+!.env.example
+*.secret
+*.key
+*.pem
+*cookie*
+*cookies*
+*qrcode*
+cmd_config.json
+config/settings.json
+config/framework.json
+config/persona.md
+desktop/**/config.json
+desktop/**/profile/
+desktop/**/runtime-verified/
+
+# === Databases, Memories & Personal Archives (NEVER COMMIT) ===
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.jsonl
+!home_template/**/*.jsonl
+memories/
+diaries/
+drawers/
+*.mp3
+*.wav
+!room/public/assets/sound/*.wav
+
+# === Backups,3D Raw Models & Debug Logs (NEVER COMMIT) ===
+*.bak
+*.bak-*
+*.backup
+backup-*/
+_backup-*/
+*.log
+*.pid
+*.swp
+*.glb
+
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+!web-console/dist/
+build/
+*.egg-info/
+
+# === Node / Frontend / Electron ===
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+out/
+
+# === OS / IDE ===
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

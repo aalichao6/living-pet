@@ -1,0 +1,4 @@
+name: ds_meter
+desc: DeepSeek 底层单次尝试缓存与用量计量（三重幂等无侵入挂载，零失声风险）
+author: 鲸鲸
+version: 1.0.0

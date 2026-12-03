@@ -1,0 +1,28 @@
+{
+  "bot": {
+    "name": "YourPetName",
+    "nickname": "Pet",
+    "persona_file": "config/persona.md"
+  },
+  "owner": {
+    "name": "Owner",
+    "platform_ids": [
+      "REPLACE_WITH_YOUR_PLATFORM_USER_ID"
+    ]
+  },
+  "paths": {
+    "astrbot_data_dir": "./data/astrbot",
+    "diary_dir": "./data/diaries",
+    "drawer_dir": "./data/drawers",
+    "workspace_dir": "./data/workspace"
+  },
+  "services": {
+    "astrbot_dashboard_url": "http://127.0.0.1:6185",
+    "onebot_http_url": "http://127.0.0.1:3000"
+  },
+  "own_time": {
+    "enabled": true,
+    "timezone": "Asia/Shanghai",
+    "quiet_hours": ["00:00", "08:00"]
+  }
+}

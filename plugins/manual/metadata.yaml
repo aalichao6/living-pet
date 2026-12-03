@@ -1,0 +1,6 @@
+name: manual
+display_name: 小鲸鲸的工具手册
+desc: 把工具说明书从人设里搬出来单独存放：她想查某个工具怎么用，用 read_manual 翻。
+author: Codex
+version: 1.0.0
+astrbot_version: '>=4.29.1'

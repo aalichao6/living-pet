@@ -1,0 +1,55 @@
+{
+  "upstream_package": "astrbot",
+  "upstream_version": "4.29.1",
+  "license": "AGPL-3.0-or-later",
+  "patches": [
+    {
+      "patch_file": "01-openai-transient-view.patch",
+      "target": "astrbot/core/provider/sources/openai_source.py",
+      "description": "Enable supports_transient_view and _send_prepared hook on OpenAI provider without mutating persisted history.",
+      "original_sha256_lf": "73c4f3675d5cbb1d448a13c8b43a12fe251aafdd60858066d32bae563a2d96f1",
+      "patched_sha256_lf": "b8f06330b95b3d3224a177dd666d977fcdeadb3d66cc08024d01f86e64ad0e8e",
+      "diff_lines": 95
+    },
+    {
+      "patch_file": "02-tool-loop-transient-options.patch",
+      "target": "astrbot/core/agent/runners/tool_loop_agent_runner.py",
+      "description": "Forward _transient_wire_options across primary and follow-up tool loop LLM requests.",
+      "original_sha256_lf": "ac20138ada8ce83bc88ffec72e40ef4d5ac174a3695a27ae84ad2d9912537645",
+      "patched_sha256_lf": "4d82037c263331454bcb62fc6cdde85639a7c29ad197452ced0f907805fc55cb",
+      "diff_lines": 42
+    },
+    {
+      "patch_file": "03-waking-check-at-only-groups.patch",
+      "target": "astrbot/core/pipeline/waking_check/stage.py",
+      "description": "Enforce strict @/Reply waking check for configured at_only_groups.json in AstrBot data path.",
+      "original_sha256_lf": "0a6fc273004f13747816397fd875b27a7e6e34ce9a12230396f17d03865811f6",
+      "patched_sha256_lf": "9c896dbad44110872daa15ec822afa4954a8babcb49bcd386bb7e25993a0265e",
+      "diff_lines": 40
+    },
+    {
+      "patch_file": "04-aiocqhttp-send-observer.patch",
+      "target": "astrbot/core/platform/sources/aiocqhttp/aiocqhttp_message_event.py",
+      "description": "Expose optional _private_send_observer delivery receipt callback on OneBot message dispatch.",
+      "original_sha256_lf": "b6d3cb2530cdfbd1dd1557ee43034d8da02610730570bc15a4474954edeede50",
+      "patched_sha256_lf": "028a179b8a1f8cd8dc251cc742eefbbf14b93492668dfe112573b96d4852309e",
+      "diff_lines": 110
+    },
+    {
+      "patch_file": "05-sqlite-cron-cas-append.patch",
+      "target": "astrbot/core/db/sqlite.py",
+      "description": "Add optimistic CAS append_cron_history to prevent background cron summaries from overwriting live chats.",
+      "original_sha256_lf": "e5e21dbe6b761b23a6359e49d97a94436ade1278964767f6b3b748163ee1af15",
+      "patched_sha256_lf": "f61236356346119f105042cc522b367854ac5a853dfccf0c5b6e73e884c85fba",
+      "diff_lines": 48
+    },
+    {
+      "patch_file": "06-cron-manager-safe-persist.patch",
+      "target": "astrbot/core/cron/manager.py",
+      "description": "Persist proactive cron summaries via session lock + append_cron_history while preserving prompt cache prefix.",
+      "original_sha256_lf": "3c0a1ff2421b181b4f20632d83ed66f390e61d591e43d54995799fb280e3f5f5",
+      "patched_sha256_lf": "ec3099bc5eacd5a8de1b3687c33a6fca84fad3626071eaa7a9ba949a27d787c8",
+      "diff_lines": 65
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+name: workspace
+display_name: 小鲸鲸工作区
+desc: 在主人 QQ 私聊中读写工作区与抽屉笔记，查阅公开网页并选择性摘记；自主时间可选工作区创作或公开查阅。
+author: Codex
+version: 1.3.0
+astrbot_version: '>=4.29.1'
