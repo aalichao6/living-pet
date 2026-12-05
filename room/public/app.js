@@ -1775,7 +1775,8 @@ function syncDrinkAndSnackUI(life = state?.life) {
   if ($('btnOwnerBrew')) $('btnOwnerBrew').textContent = `我来${verb}`;
   if ($('btnHerMakeDrink')) $('btnHerMakeDrink').textContent = `她去${verb}喝`;
   const cupDrink = life?.cup ? (life.drinkLabel || noun) : noun;
-  if ($('btnOfferDrink')) $('btnOfferDrink').textContent = `递${life?.cup === '主人' ? cupDrink : noun}给她`;
+  const ownerCup = life?.cupOwner ? life.cupOwner === 'owner' : Boolean(life?.cup && (life.cup === (life.ownerName || '主人') || life.cup === '主人'));
+  if ($('btnOfferDrink')) $('btnOfferDrink').textContent = `递${ownerCup ? cupDrink : noun}给她`;
 
   const snackName = SNACK_LABELS[pickedSnack] || '小鱼干';
   const pantry = life?.pantry || {};

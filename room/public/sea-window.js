@@ -195,7 +195,7 @@ export function furnishYue(world) {
         cup.position.set(her.pos[0]+fx*fwd+rx*side, baseY+sipLift, her.pos[1]+fz*fwd+rz*side);
         cup.rotation.set(life.drinking?-.22:0, yaw, 0);
       }
-    } else if(life.cup==='主人'){
+    } else if(life.cupOwner ? life.cupOwner==='owner' : Boolean(life.cup && (life.cup === (life.ownerName || '主人') || life.cup === '主人'))){
       cup.position.set(7.06,.64,8.46);cup.rotation.set(0,0,0);
     } else {
       cup.position.set(3.12,.94,.55);cup.rotation.set(0,0,0);
