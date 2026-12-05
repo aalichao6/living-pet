@@ -239,7 +239,7 @@ class NumenVoice:
             raise web.HTTPTooManyRequests(text="Game speech queue is full")
         voice = self.plugin("voice")
         if voice is None:
-            raise web.HTTPServiceUnavailable(text="XiaoJingJing's voice is unavailable")
+            raise web.HTTPServiceUnavailable(text="Configured voice is unavailable")
 
         self.tts_pending += 1
         started = time.monotonic()
@@ -258,7 +258,7 @@ class NumenVoice:
             raise
         except Exception as error:
             self._status(tts_error=type(error).__name__)
-            raise web.HTTPServiceUnavailable(text="XiaoJingJing's voice did not return audio") from None
+            raise web.HTTPServiceUnavailable(text="Configured voice did not return audio") from None
         finally:
             self.tts_pending -= 1
         self._status(spoken_audio=self.state["spoken_audio"] + 1, tts_error=None,

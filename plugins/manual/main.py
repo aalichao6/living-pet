@@ -44,7 +44,7 @@ def _sections(text: str):
     return blocks
 
 
-@register("manual", "Codex", "小鲸鲸的工具手册：工具怎么用，查这里", "1.0.0")
+@register("manual", "Codex", "角色工具手册：工具怎么用，查这里", "1.0.0")
 class Manual(Star):
     def __init__(self, context: Context):
         super().__init__(context)

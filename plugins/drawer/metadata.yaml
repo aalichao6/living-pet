@@ -1,6 +1,6 @@
 name: drawer
 display_name: drawer
 desc: 她自己的一个文件夹：能写、能改、能翻，只限这一层，不许碰别处。
-author: 鲸鲸
+author: aalichao6
 version: 1.0.0
 astrbot_version: '>=4.29.1'

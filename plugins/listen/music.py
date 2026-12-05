@@ -58,7 +58,7 @@ def _post_audio(token, audio_path, timeout=25):
     req = urllib.request.Request(
         AUDD, data=body, method="POST",
         headers={"Content-Type": "multipart/form-data; boundary=" + boundary,
-                 "User-Agent": "xiaojingjing-listen/1.0"},
+                 "User-Agent": "living-pet-listen/1.0"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
@@ -68,7 +68,7 @@ def _get_lyrics(artist, title, timeout=15):
     """LRCLIB 免费歌词库。有 syncedLyrics 就带时间轴。"""
     query = urllib.parse.urlencode({"artist_name": artist, "track_name": title})
     req = urllib.request.Request(LRCLIB + "?" + query,
-                                 headers={"User-Agent": "xiaojingjing-listen/1.0"})
+                                 headers={"User-Agent": "living-pet-listen/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 

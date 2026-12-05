@@ -7,6 +7,7 @@ import time
 from uuid import uuid4
 
 from astrbot.core.agent.tool import ToolSet
+from data.plugins._pet_config import IDS
 from data.plugins._jingjing_access import OWNER_ORIGIN, owner_action
 from data.plugins._jingjing_clock import with_clock_prompt
 from . import bridge, vision
@@ -26,7 +27,7 @@ class Experience:
         self.who=who;self.e=e
         self.message_str=f"房间记录 #{e['id']}，{e['time']}，{e['actor']}：{e['text']}"[:120]
     def get_sender_id(self):return self.who
-    def get_platform_name(self):return "玥玥的房间"
+    def get_platform_name(self):return "角色房间"
     def get_session_id(self):return "亲历#"+str(self.e["id"])
 
 async def model_and_persona(context,conv):
@@ -43,7 +44,7 @@ class Resident:
         self.camera=asyncio.Lock()
         self.added_sources=[]
     def close(self):
-        for sources in self.added_sources:sources.discard("玥玥的房间")
+        for sources in self.added_sources:sources.discard("角色房间")
     def status(self,r):
         return compact(self.house.overview(r["home"]))
     async def remember(self,ident,scope,live):
@@ -55,8 +56,8 @@ class Resident:
         live()
         # Use memory.remember's supported self-source contract and the real actor on the evidence.
         mod=sys.modules[type(m).__module__]
-        if "玥玥的房间" not in mod.SELF_SOURCES:
-            mod.SELF_SOURCES.add("玥玥的房间");self.added_sources.append(mod.SELF_SOURCES)
+        if "角色房间" not in mod.SELF_SOURCES:
+            mod.SELF_SOURCES.add("角色房间");self.added_sources.append(mod.SELF_SOURCES)
         with j.db:
             if j.db.execute("SELECT 1 FROM home_memories WHERE event_id=?",(ident,)).fetchone():
                 return "这条经历已有提交记录，可以在房间经历里核对。"
@@ -65,7 +66,7 @@ class Resident:
             j.db.execute("INSERT INTO home_memory_turns VALUES(?,?)",(scope,ident))
             j.db.execute("INSERT INTO home_memories VALUES(?,'提交中')",(ident,))
         evidence=Experience(mod.SELF,e)
-        fact=f"我在玥玥的家经历的事（{e['time']}，#{ident}）：{e['actor']} · {e['text']}"[:200]
+        fact=f"我在{IDS.bot_name}的家经历的事（{e['time']}，#{ident}）：{e['actor']} · {e['text']}"[:200]
         reply=await m.remember(evidence,fact,tags="房间,自己的经历",kind="event")
         with j.db:j.db.execute("UPDATE home_memories SET status=? WHERE event_id=?",("已确认" if reply.startswith("记住了") else "未确认",ident))
         return reply
@@ -82,7 +83,7 @@ class Resident:
             live()
             at=current["home"]["now"]
             with self.house.store.db:
-                i=self.house.log.append(at,"玥玥",("从自己的眼睛" if view=="eyes" else "从全屋视角")+"看见："+text,"取景",source)
+                i=self.house.log.append(at,IDS.bot_name,("从自己的眼睛" if view=="eyes" else "从全屋视角")+"看见："+text,"取景",source)
             return f"房间画面 #{i}（取景时刻 {self.house.log.row(i)['time']}）：{text}"
     async def call(self,name,args,source,scope,live=lambda:None):
         live()
@@ -116,7 +117,7 @@ class Resident:
         memory=bridge.plugin(self.context,"memory")
         if not memory:raise ValueError("主人 QQ 的记忆尚未就绪。")
         state=await self.call("room_status",{},"房间私聊",scope,live)
-        system=(persona+"\n你是玥玥。这里和主人 QQ 是同一个你。你自己决定坐窗边、泡茶或冲热可可、去厨房零食柜拿零食吃、去卧室衣柜换衣服、看或沉默。"
+        system=(persona+f"\n你是{IDS.bot_name}。这里和主人 QQ 是同一个你。你自己决定坐窗边、泡茶或冲热可可、去厨房零食柜拿零食吃、去卧室衣柜换衣服、看或沉默。"
           "想移动或使用家具就调 room_act；想亲眼看屋里的样子就调 room_look。按回执区分出发、抵达、泡好捧着、喝完或吃完。"
           "房间经历和历史聊天都是过去的资料。选择记一条自己的经历用 room_remember。\n近期事实："+state+
           "\n已有记忆："+bridge.memory_snapshot(memory))
@@ -132,7 +133,7 @@ class Resident:
             live()
             if not reply.tools_call_name:
                 answer=(reply.completion_text or "").strip()
-                if not answer:raise ValueError("玥玥这一轮没有返回文字。")
+                if not answer:raise ValueError(f"{IDS.bot_name}这一轮没有返回文字。")
                 return answer[:4000]
             calls=[c.model_dump(exclude_none=True) for c in reply.to_openai_tool_calls_model()]
             assistant={"role":"assistant","content":reply.completion_text or None,"tool_calls":calls}

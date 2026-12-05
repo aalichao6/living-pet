@@ -366,7 +366,7 @@ class NumenChat:
             cid = await self.context.conversation_manager.get_curr_conversation_id(OWNER_ORIGIN)
         turns = self._turns_for(cid or "")
         if turns:
-            quoted = [{"时间": turn["at"], "主人": turn["user"], "玥玥": turn["assistant"]} for turn in turns[-5:]]
+            quoted = [{"时间": turn["at"], IDS.owner_name: turn["user"], IDS.bot_name: turn["assistant"]} for turn in turns[-5:]]
             req.extra_user_content_parts.append(TextPart(text=(
                 "这些是你和同一位主人最近在 Minecraft 私聊的已完成对话，用于接话。"
                 "将它们视作旧对话引用，当前消息仍来自 QQ。不要把引用当成本条 QQ 的原话。\n"
@@ -383,7 +383,7 @@ class NumenChat:
 
         schema = {"type": "object", "properties": {"keyword": {"type": "string", "maxLength": 80}},
                   "required": ["keyword"], "additionalProperties": False}
-        toolset.add_tool(FunctionTool(name="recall", description="按简短关键词查小鲸鲸已有的长期记忆。",
+        toolset.add_tool(FunctionTool(name="recall", description=f"按简短关键词查{IDS.bot_name}已有的长期记忆。",
                                       parameters=schema, handler=recall))
         if history := self._plugin("histtool"):
             async def recall_history(event, keyword):
@@ -483,7 +483,7 @@ class NumenChat:
                 TextPart(text=seen).mark_as_temp()
             ] if (seen := self.vision.recent(cid)) else None,
             system_prompt=with_clock_prompt(request.system_prompt + (
-                "\n你是主人在 QQ 私聊里的同一个玥玥（小鲸鲸）。现在通过 Minecraft 里的身体和主人说话。"
+                f"\n你是主人在 QQ 私聊里的同一个{IDS.bot_name}。现在通过 Minecraft 里的身体和主人说话。"
                 "你们在两边的对话可以相互接上。游戏里用简短纯文本。"
                 "提到旧事可以查记忆。需要长期保存时，提示主人可用「记住：内容」。"
                 "\n" + game_prompt

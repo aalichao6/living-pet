@@ -34,8 +34,8 @@ NAMES = dict(IDS.person_aliases)
 # 500 条以下不值得上向量（这是我们自己的结论），人工维护几组够用。
 SYNONYM_GROUPS = [
     ["看视频", "看屏幕", "录屏", "抽帧", "视频", "屏幕"],
-    ["爹", "主人", "月", "爸爸", "老爹"],
-    ["娘", "鲸鲸", "大肥鱼"],
+    ["爹", "主人", "爸爸", "老爹", IDS.owner_name],
+    list(dict.fromkeys([IDS.companion_name, IDS.bot_name, IDS.bot_nickname, *IDS.wake_names])),
     ["记忆", "记账", "记住", "忘了", "忘掉"],
     ["星图", "识海", "星空"],
     ["吵架", "生气", "不高兴", "恼了"],
@@ -228,7 +228,7 @@ class Main(star.Star):
         kw = (keyword or "").strip()
         w = _resolve(who)
         if not kw and not w:
-            return "给个关键词或说清是谁，本鱼才知道翻哪儿。"
+            return "给个关键词或说清是谁，我才知道翻哪儿。"
 
         # 同义词扩展：搜「看视频」也要翻到「看屏幕」那几条
         terms = _expand(kw) if kw else [""]

@@ -531,7 +531,7 @@ class Main(star.Star):
     if rel_posix == "jingjing_room/life.py":
         code = sub_tracked(r'RELEASE\s*=\s*Path\([^\n]+\)', "RELEASE = PATHS.room_root", code)
         code = sub_tracked(r'NODE\s*=\s*Path\([^\n]+\)', "NODE = Path(BINS.node)", code)
-        code = sub_tracked(r'actor="玥玥"', "actor=IDS.bot_name", code)
+        code = sub_tracked(r'actor="[^"]+"', "actor=IDS.bot_name", code)
         code = code.replace("subprocess.CREATE_NO_WINDOW", 'getattr(subprocess, "CREATE_NO_WINDOW", 0)')
         code = sanitize_free_text(code, cfg)
         return inject_pet_config_import(code)
@@ -655,9 +655,10 @@ class Main(star.Star):
             "def _is_owner(event: AstrMessageEvent) -> bool:\n    try:\n        return (",
             "def _is_owner(event: AstrMessageEvent) -> bool:\n    if not BUDGET_GUARD.is_high_priv_enabled('pc') or not OWNER:\n        return False\n    try:\n        return (",
         )
-        code = code.replace(
-            'REFUSE = "这个不行哦。碰电脑的事只对主人开放，而且只能私聊——群里的要求本鱼一律不做。"',
+        code = sub_tracked(
+            r'REFUSE\s*=\s*"[^"]*碰电脑的事[^"]*"',
             'REFUSE = "电脑桌面辅助扩展当前处于默认安全关闭状态（或非主人私聊会话）；如需使用请在管理控制台开启。"',
+            code,
         )
         code = code.replace(
             "    async def _reserve_autonomous_view(self, activity) -> str:\n        activity.check()",
@@ -734,8 +735,9 @@ class Main(star.Star):
     if rel_posix == "histtool/main.py" and bot_qq:
         code = sub_tracked(rf'str\(sid\)\s*==\s*["\']{re.escape(bot_qq)}["\']', "str(sid) == IDS.bot_qq", code)
 
-    if rel_posix in ("letter/main.py", "diary/main.py", "heartbeat/main.py"):
-        code = sub_tracked(r'\("大肥鱼",\)', "(IDS.persona_id,)", code)
+    local_persona = str(cfg.get("local_persona_id") or "").strip()
+    if rel_posix in ("letter/main.py", "diary/main.py", "heartbeat/main.py", "catchup/main.py") and local_persona:
+        code = sub_tracked(rf'\(["\']{re.escape(local_persona)}["\'],\)', "(IDS.persona_id,)", code)
 
     # ProgramFiles / Fonts lookup strings -> cross-platform env lookups
     pf_prefix = 'r"' + "C:" + "\\\\Program"
@@ -886,7 +888,7 @@ def sync_desktop_and_manual(cfg: dict[str, Any]) -> None:
     if src_manual.is_file():
         raw_manual = src_manual.read_text("utf-8-sig", errors="replace")
         clean_manual = sanitize_free_text(raw_manual, cfg)
-        clean_manual = clean_manual.replace("# 小鲸鲸的工具手册", "# 角色工具操作手册（Manual Template）")
+        clean_manual = re.sub(r"^#\s+[^\n]*工具手册[^\n]*$", "# 角色工具操作手册（Manual Template）", clean_manual, count=1, flags=re.M)
         (REPO_ROOT / "config" / "manual.default.md").write_text(clean_manual, encoding="utf-8")
 
     # 2. Desktop Electron companion shell
@@ -901,7 +903,10 @@ def sync_desktop_and_manual(cfg: dict[str, Any]) -> None:
             continue
         if fname in ("main.cjs", "package.json", "download-runtime.py", "install-shortcut.ps1"):
             txt = fsrc.read_text("utf-8-sig", errors="replace")
-            txt = txt.replace("玥玥的家", "living-pet Room").replace("yueyue-home", "living-pet-home")
+            for home_lbl in cfg.get("local_room_titles") or []:
+                if home_lbl:
+                    txt = txt.replace(home_lbl, "living-pet Room")
+            txt = txt.replace("yueyue-home", "living-pet-home")
             txt = sanitize_free_text(txt, cfg)
             (dst_comp / fname).write_text(txt, encoding="utf-8")
         else:

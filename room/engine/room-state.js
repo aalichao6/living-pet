@@ -1,4 +1,4 @@
-// 玥玥的小屋 —— 房间状态（好感度、来访事件、留言、提示词）。
+// living-pet 小屋 —— 房间状态（好感度、来访事件、留言、提示词）。
 //
 // 设计边界：
 //   · 这个模块只认「房间」自己的东西：她的小屋被摸了几下、有人留了什么话、灯开没开。
@@ -200,7 +200,7 @@ export function roomView(state, now = Date.now()) {
   };
 }
 
-/** 「她眼里的房间」：给 QQ 玥玥看的文字快照（也用于 qq_get_prompt）。 */
+/** 「她眼里的房间」：给 角色看的文字快照（也用于 qq_get_prompt）。 */
 export function buildRoomPromptLine(state, options = {}) {
   const now = Number(options.now) || Date.now();
   const room = normalizeRoomState(state, now);

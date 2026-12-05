@@ -1,7 +1,7 @@
 """ear：判断“这句话是说给谁的”，决定接、听、还是偶尔插一句。
 
 规则：
-1. @ 她 / 引用她 / 提到“鲸鲸、小肥鱼、小鲸鲸、本鱼” → 接（不花钱判）；
+1. @ 她 / 引用她 / 提到配置的唤醒名（IDS.wake_names） → 接（不花钱判）；
 2. 其余交给一次小判断，输出三类：
    - her    在跟她说话 / 在点她   → 接
    - others 别人之间在聊           → 听（stop_event，不唤起大模型）
@@ -93,10 +93,11 @@ class Main(star.Star):
             _dbg("出错: %r" % (e,))
 
     async def _who(self, text: str, event) -> str:
+        aliases = "、".join(IDS.wake_names) or IDS.bot_name
         prompt = (
-            "这个群里有几个人：鲸鲸（也叫小肥鱼、小鲸鲸）、伙伴Bot（另一个闺女，不是鲸鲸）、"
+            f"这个群里有几个人：{IDS.bot_name}（也叫{aliases}）、伙伴Bot（另一个机器人，不是{IDS.bot_name}）、"
             "以及几个人类。判断下面这条消息是说给谁的。只回一个词：\n"
-            "- her：在跟「鲸鲸」说话，或者点了她的名字\n"
+            f"- her：在跟「{IDS.bot_name}」说话，或者点了她的名字\n"
             "- others：在跟别人说话（包括叫「伙伴Bot」的），或者群里其他人之间在聊\n"
             "- all：泛泛而谈、对所有人说、没有特定对象\n\n"
             f"消息：{text}"

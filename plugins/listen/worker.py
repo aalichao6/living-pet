@@ -37,6 +37,17 @@ def decode_audio(path, sampling_rate):
     return np.concatenate(pieces) if pieces else np.zeros(0, dtype=np.float32)
 
 
+def _default_hotwords() -> str:
+    env_hw = (os.environ.get("LIVING_PET_HOTWORDS") or "").strip()
+    if env_hw:
+        return env_hw
+    try:
+        from data.plugins._pet_config import IDS
+        return " ".join(IDS.wake_names) or IDS.bot_name
+    except Exception:
+        return "小宠"
+
+
 def run(request):
     global whisper, whisper_variant, sound, labels
     op = request['op']
@@ -68,7 +79,7 @@ def run(request):
         segments, info = whisper.transcribe(audio, language=None if is_watch else 'zh',
                                             beam_size=3 if op == 'game_asr' and variant == 'base' else 5,
                                             condition_on_previous_text=False,
-                                            hotwords=None if is_watch else '小鲸鲸 小肥鱼 闺女',
+                                            hotwords=None if is_watch else _default_hotwords(),
                                             vad_filter=True, vad_parameters={'min_silence_duration_ms': 500})
         rows = [{'start': s.start, 'end': s.end, 'text': s.text.strip(),
                  'avg_logprob': s.avg_logprob, 'no_speech_prob': s.no_speech_prob,

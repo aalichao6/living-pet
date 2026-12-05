@@ -22,7 +22,7 @@ SECTION_NAMES = {
 
 def outcome_label(reason):
     return {
-        'native_login_unverified': '要先用小鲸鲸的账号登录B站',
+        'native_login_unverified': '要先用绑定的账号登录B站',
         'native_login_changed': '账号发生变化，已停下',
         'native_history_paused': 'B站账号暂停了历史记录',
         'native_access_blocked': 'B站限制了这个操作',

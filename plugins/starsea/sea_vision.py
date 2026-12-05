@@ -105,10 +105,13 @@ async def capture(page, view):
                 await asyncio.sleep(.18)
 
 
+from data.plugins._pet_config import IDS
+
+
 async def describe(provider, frame):
     result = await provider.text_chat(
         prompt="请用两三句话描述这张图里星点主要的颜色、聚散和连线形状。只说看得清的特征，略去小字、微小符号及其含义。",
-        system_prompt="你正在帮玥玥看她的识海。只根据图片作答。星点对应的具体记忆和人物身份不能从外观推断。",
+        system_prompt=f"你正在帮{IDS.bot_name}看她的识海。只根据图片作答。星点对应的具体记忆和人物身份不能从外观推断。",
         image_urls=["base64://"+base64.b64encode(frame).decode("ascii")],
         contexts=[], func_tool=None, request_max_retries=1,
     )

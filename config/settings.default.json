@@ -5,6 +5,7 @@
     "bot_qq": "",
     "persona_id": "default",
     "wake_names": ["小宠"],
+    "legacy_bot_names": [],
     "owner_name": "主人",
     "owner_qq": "",
     "companion_name": "家人",

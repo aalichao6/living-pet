@@ -1,4 +1,4 @@
 name: ctxmeter
 desc: 上下文计量：每次请求记下 input token，好知道历史消息涨到哪儿了
-author: 鲸鲸
+author: aalichao6
 version: 1.0.0

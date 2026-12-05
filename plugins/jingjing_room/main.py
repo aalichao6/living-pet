@@ -152,7 +152,7 @@ class Main(HouseRoutes,star.Star):
     async def action(self,request):
         self.require(request)
         body=await self.body(request)
-        raise web.HTTPConflict(text="玥玥已经搬进原版大平层，请刷新这个旧页面。")
+        raise web.HTTPConflict(text=f"{IDS.bot_name}已经搬进新版房间，请刷新这个旧页面。")
 
     def view_id(self,cid):
         return hmac.new(self.store.key,("conversation:"+cid).encode(),hashlib.sha256).hexdigest()[:24]
@@ -169,7 +169,7 @@ class Main(HouseRoutes,star.Star):
         if not isinstance(rid,str) or not re.fullmatch(r"[a-f0-9-]{32,36}",rid) or not isinstance(text,str) or not 0<len(text.strip())<=1600:
             raise ValueError("请输入 1 至 1600 字的消息。")
         if self.lock.locked():
-            raise web.HTTPConflict(text="玥玥正在回答上一句话。")
+            raise web.HTTPConflict(text=f"{IDS.bot_name}正在回答上一句话。")
         async with self.lock:
             cid,conv=await bridge.conversation(self.context)
             if body.get("view")!=self.view_id(cid):
@@ -191,7 +191,7 @@ class Main(HouseRoutes,star.Star):
             def record():
                 instant=stamp()
                 self.house.log.append(instant,"主人",text.strip(),"私聊","房间私聊")
-                self.house.log.append(instant,"玥玥",answer,"私聊","房间私聊")
+                self.house.log.append(instant,IDS.bot_name,answer,"私聊","房间私聊")
             self.store.save(cid,rid,len(bridge.history(latest)),text.strip(),answer,record)
             return web.json_response(self.store.find(cid,rid))
 
@@ -210,11 +210,11 @@ class Main(HouseRoutes,star.Star):
             reference=compact({"当前":self.house.overview(r["home"]),"最近":rows})
         except (RuntimeError,OSError,TimeoutError):
             reference="房间暂时没有返回状态，需要时再查。"
-        req.extra_user_content_parts.append(TextPart(text="你是玥玥。你在房间和主人 QQ 共用一份经历。以下为已确认的房间状态与历史引用。要看房间的样子用 room_look，查询更早的事用 room_recall；安排、抵达和完成各有回执。"+reference).mark_as_temp())
+        req.extra_user_content_parts.append(TextPart(text=f"你是{IDS.bot_name}。你在房间和主人 QQ 共用一份经历。以下为已确认的房间状态与历史引用。要看房间的样子用 room_look，查询更早的事用 room_recall；安排、抵达和完成各有回执。"+reference).mark_as_temp())
         turns=self.store.turns(cid)[-5:]
         if turns:
-            quote=[{"主人":t["user"],"小鲸鲸":t["assistant"]} for t in turns]
-            req.extra_user_content_parts.append(TextPart(text="你与同一位主人在玥玥的家已完成的近期私聊，可用于接话。"
+            quote=[{IDS.owner_name:t["user"],IDS.bot_name:t["assistant"]} for t in turns]
+            req.extra_user_content_parts.append(TextPart(text=f"你与同一位主人在{IDS.bot_name}的家已完成的近期私聊，可用于接话。"
                 "以下是过去的对话引用，本条消息来自 QQ。\n"+json.dumps(quote,ensure_ascii=False)).mark_as_temp())
 
 
@@ -232,7 +232,7 @@ class Main(HouseRoutes,star.Star):
 
     @llm_tool(name="room_status")
     async def room_status(self,event:AstrMessageEvent)->str:
-        """查看玥玥在家里的真实位置、当前穿着与衣柜里的衣服、家具、水壶、杯中热茶或热可可归属与温度、手里的零食、厨房零食柜库存和最近事件编号。出发后查抵达与结果。"""
+        """查看自己在家里的真实位置、当前穿着与衣柜里的衣服、家具、水壶、杯中热茶或热可可归属与温度、手里的零食、厨房零食柜库存和最近事件编号。出发后查抵达与结果。"""
         return await self._qq_tool(event,"room_status",{})
 
     @llm_tool(name="room_act")
@@ -257,7 +257,7 @@ class Main(HouseRoutes,star.Star):
 
     @llm_tool(name="room_recall")
     async def room_recall(self,event:AstrMessageEvent,keyword:str="",day:str="",before:int=0)->str:
-        """查已经发生的房间动作、交谈和结果，区分主人与玥玥。返回事件编号，支持跨天续查。
+        """查已经发生的房间动作、交谈和结果，区分主人与自己。返回事件编号，支持跨天续查。
 
         Args:
             keyword(string): 例如 递给、热茶、窗边，可留空。

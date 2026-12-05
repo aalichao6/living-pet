@@ -91,7 +91,8 @@ class House:
         if self.process is None or self.process.returncode is not None:
             temp=str(RELEASE/"tmp")
             self.process=await asyncio.create_subprocess_exec(str(NODE),str(RELEASE/"engine/house.mjs"),
-                cwd=RELEASE,env={**os.environ,"TEMP":temp,"TMP":temp,"TMPDIR":temp,"NODE_DISABLE_COMPILE_CACHE":"1"},
+                cwd=RELEASE,env={**os.environ,"TEMP":temp,"TMP":temp,"TMPDIR":temp,"NODE_DISABLE_COMPILE_CACHE":"1",
+                                 "LIVING_PET_BOT_NAME":IDS.bot_name,"LIVING_PET_OWNER_NAME":IDS.owner_name},
                 stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,limit=1048576,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         p=self.process
@@ -120,7 +121,8 @@ class House:
                     return self.log.open(hit[1])
             if expected is not None and expected!=self.revision:
                 raise ValueError("房间状态已更新，请看一下当前状态再操作。")
-            q=dict(op=op,args=args,actor=actor,source=source,state=self.raw,external=external,now=moment,scope=scope)
+            q=dict(op=op,args=args,actor=actor,source=source,state=self.raw,external=external,now=moment,scope=scope,
+                   botName=IDS.bot_name,ownerName=IDS.owner_name)
             if self.raw is None:q["legacy"]=self.store.room()
             r=await self._compute(q)
             if live:live()
@@ -142,7 +144,7 @@ class House:
     async def sample(self):
         async with self.lock:
             if self.preview is None:
-                r=await self._compute({"op":"state","now":int(time.time()*1000)})
+                r=await self._compute({"op":"state","now":int(time.time()*1000),"botName":IDS.bot_name,"ownerName":IDS.owner_name})
                 self.preview={"home":dict(r["home"],unlocked=False),"garden":r["garden"]}
             return self.preview
     def overview(self,home):

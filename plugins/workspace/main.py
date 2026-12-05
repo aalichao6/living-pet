@@ -188,7 +188,7 @@ def attach_source_links(answer, links):
     return answer.rstrip() + "\n\n本轮可核对来源：\n" + "\n".join(source_lines)
 
 
-@star.register("workspace", "Codex", "小鲸鲸工作区、抽屉与公开资料查阅", "1.3.0")
+@star.register("workspace", "Codex", "角色工作区、抽屉与公开资料查阅", "1.3.0")
 class WorkspacePlugin(star.Star):
     def __init__(self, context: star.Context):
         super().__init__(context)

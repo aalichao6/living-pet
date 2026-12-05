@@ -3,6 +3,7 @@ import json
 import sys
 import time
 
+from data.plugins._pet_config import IDS
 from data.plugins._jingjing_access import OWNER_ORIGIN
 from data.plugins._jingjing_clock import clean_qq_history, with_clock_prompt
 
@@ -81,7 +82,7 @@ async def conversation(context):
     cid=await manager.get_curr_conversation_id(OWNER_ORIGIN)
     conv=await manager.get_conversation(OWNER_ORIGIN,cid) if cid else None
     if not cid or conv is None:
-        raise LookupError("请先和小鲸鲸在 QQ 私聊一句，建立当前会话。")
+        raise LookupError(f"请先和{IDS.bot_name}在 QQ 私聊一句，建立当前会话。")
     return cid,conv
 
 def memory_snapshot(memory):

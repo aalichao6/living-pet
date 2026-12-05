@@ -119,7 +119,7 @@ class Main(star.Star):
             return None
 
     async def synthesize_mp3(self, text: str) -> bytes:
-        """Use XiaoJingJing's configured voice and return audio without caching a file."""
+        """Use the pet's configured voice and return audio without caching a file."""
         cfg = _conf()
         if not (cfg.get("key") and cfg.get("voice")):
             return b""
@@ -175,7 +175,7 @@ class Main(star.Star):
         else:
             gid = str(self._group_id(event))
             if GROUPS and gid not in GROUPS:
-                return "这个群本鱼不发语音。"
+                return "这个群我不发语音。"
             last = _last_voice_by_group.get(gid, 0)
             if now - last < GROUP_COOLDOWN:
                 return f"群里刚说过话，{int(GROUP_COOLDOWN - (now - last))} 秒后再来。"
@@ -227,7 +227,7 @@ class Main(star.Star):
         else:
             gid = self._group_id(event)
             if str(gid) not in GROUPS:
-                return "这个群本鱼不唱。"
+                return "这个群我不唱。"
             if time.time() - _last_group_voice < GROUP_COOLDOWN:
                 return "刚唱过一句，喘口气再来。"
 

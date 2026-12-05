@@ -1,4 +1,4 @@
-# 小鲸鲸工作区
+# 角色工作区
 
 1.1.1 提供 file_list、file_read、file_search、file_write、file_edit 和 file_append，供主人通过 QQ 私聊使用。
 

@@ -1,5 +1,5 @@
 name: jingjing_clock
-display_name: 玥玥的实时北京时间
+display_name: 实时本地时钟
 desc: 给 QQ 模型请求附上实时北京时间并过滤旧的自动日期提醒。
 author: Codex
 version: 1.0.0

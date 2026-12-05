@@ -5,6 +5,9 @@ import {createGardenCaretaker, planGardenAction, finish as finishGardenJob} from
 import {emptyRoomState, applyRoomAction, roomView, ROOM_ACTIONS} from './room-state.js';
 
 const BOIL = 16000, STEEP = 4000, DRINK_MS = 10000;
+let PET = (typeof process !== 'undefined' && process.env?.LIVING_PET_BOT_NAME?.trim()) || '小宠';
+let OWNER = (typeof process !== 'undefined' && process.env?.LIVING_PET_OWNER_NAME?.trim()) || '主人';
+const isPetCup = cup => Boolean(cup && cup.holder && cup.holder !== 'owner' && cup.holder !== OWNER && cup.holder !== '主人');
 const clips = {dance:'跳舞',stretch:'伸懒腰',curtsy:'行礼',game:'玩游戏',fan:'扇风',mooncake:'吃月饼',eat_snack:'吃小鱼干',yawn:'打哈欠',nap:'打盹',idle_look:'东张西望',brush:'梳毛',idle_hum:'哼歌'};
 const plans = {
   boil:['boil'],brew:['brew'],brew_cocoa:['brew_cocoa'],
@@ -91,7 +94,7 @@ function walk(s,room,spot,now) {
   const dest=Object.hasOwn(HOME_LAYOUT.spots,room) && Object.hasOwn(HOME_LAYOUT.spots[room],spot) && spotOf(room,spot);
   if (!dest) throw Error('这个家具位置不存在。先用 room_status 查看。');
   const h=s.home;
-  if(h.asleep || h.sleepPending) throw Error('玥玥正在休息，先叫醒她。');
+  if(h.asleep || h.sleepPending) throw Error(PET+'正在休息，先叫醒她。');
   if(h.needs.pain>=.7) throw Error('她现在身体不舒服，走不动。');
   h.dwell=null; h.command=null; h.freeTarget=null; h.reactionUntil=0;
   if(!h.route && h.room===room && h.spot===spot){
@@ -103,7 +106,7 @@ function walk(s,room,spot,now) {
 function interrupt(s,ctx,now,why) {
   if(!s.work)return;
   if(s.work.phase==='drinking' || s.work.phase==='eating') s.home.kind=s.snack?'eat':(s.cup?.drinkUntil?'drink':'idle');
-  log(ctx,now,'玥玥','中断了'+s.work.label+'，'+why,'中断');s.work=null;
+  log(ctx,now,PET,'中断了'+s.work.label+'，'+why,'中断');s.work=null;
 }
 function halt(s,now) {
   if(!s.home.route)return;
@@ -125,17 +128,17 @@ function nextStep(s,ctx,now) {
   if(dest){
     walk(s,...dest,now);
     w.due=s.home.route?.arriveAt || now;
-    if(s.home.route)log(ctx,now,'玥玥','出发去'+spotOf(...dest).label,'出发');
+    if(s.home.route)log(ctx,now,PET,'出发去'+spotOf(...dest).label,'出发');
   }
 }
 function heldSuffix(s,now) {
   const parts=[];
-  if(s.cup?.holder==='玥玥') parts.push('捧着'+warmthDrink(s.cup,now));
+  if(isPetCup(s.cup)) parts.push('捧着'+warmthDrink(s.cup,now));
   if(s.snack) parts.push('拿着'+SNACKS[s.snack.kind].label+'吃');
   return parts.length ? '，手里'+parts.join('、') : '';
 }
 function finishDrink(s,ctx,at) {
-  if(s.cup?.holder!=='玥玥')return;
+  if(!isPetCup(s.cup))return;
   const key=drinkKey(s.cup), wd=warmthDrink(s.cup,at);
   lessThirsty(s,DRINK_THIRST[key]);
   if(key==='cocoa')lessHungry(s,COCOA_HUNGER);
@@ -144,7 +147,7 @@ function finishDrink(s,ctx,at) {
     s.home.kind=s.snack?'eat':'idle';
     s.home.activity='捧着喝完了一杯'+wd+(s.snack?'，另一只手还拿着'+SNACKS[s.snack.kind].label+'吃':'');
   }
-  log(ctx,at,'玥玥','捧着喝完了一小杯'+wd);
+  log(ctx,at,PET,'捧着喝完了一小杯'+wd);
 }
 function finishSnack(s,ctx,at) {
   if(!s.snack)return;
@@ -153,9 +156,9 @@ function finishSnack(s,ctx,at) {
   s.snack=null;
   if(s.work?.phase!=='drinking' && !s.cup?.drinkUntil && !s.home.walking && !s.home.asleep){
     s.home.kind='idle';
-    s.home.activity='把手里的'+item.label+'吃完了'+(s.cup?.holder==='玥玥'?'，另一只手还捧着'+warmthDrink(s.cup,at):'');
+    s.home.activity='把手里的'+item.label+'吃完了'+(isPetCup(s.cup)?'，另一只手还捧着'+warmthDrink(s.cup,at):'');
   }
-  log(ctx,at,'玥玥','把手里的'+item.label+'吃完了');
+  log(ctx,at,PET,'把手里的'+item.label+'吃完了');
 }
 function settle(s,ctx,now) {
   const w=s.work;
@@ -167,44 +170,44 @@ function settle(s,ctx,now) {
       interrupt(s,ctx,now,'路线已改变');return;
     }
     if(step==='boil'){
-      if(s.kettle!=='boiled')water(s,ctx,now,'玥玥');
+      if(s.kettle!=='boiled')water(s,ctx,now,PET);
       if(s.kettle==='boiling'){w.phase='waiting';w.due=s.boilsAt;s.home.activity='在灶台等水烧开';return;}
     } else if(step==='brew' || step==='brew_cocoa'){
       const drink=step==='brew_cocoa'?'cocoa':'tea';
       if(s.kettle!=='boiled' || s.cup){interrupt(s,ctx,now,s.cup?'杯里还有'+warmthDrink(s.cup,now):'还没有烧开的水');return;}
       w.phase='steeping';w.drink=drink;w.due=now+STEEP;
       s.home.activity=drink==='cocoa'?'正在冲泡热可可':'正在冲泡热茶';
-      log(ctx,now,'玥玥',drink==='cocoa'?'用烧开的水冲泡热可可':'用烧开的水泡茶');return;
+      log(ctx,now,PET,drink==='cocoa'?'用烧开的水冲泡热可可':'用烧开的水泡茶');return;
     } else if(step==='fetch_snack'){
       const [kind,item]=snackOf(w.snack);
       if(s.snack){interrupt(s,ctx,now,'正在吃手里的'+SNACKS[s.snack.kind].label);return;}
       if((s.pantry[kind]||0)<=0){interrupt(s,ctx,now,'零食柜里的'+item.label+'吃完了');return;}
       s.pantry[kind]-=1;
       const eatUntil=now+item.eatMs;
-      s.snack={kind,at:now,eatUntil,by:'玥玥'};
+      s.snack={kind,at:now,eatUntil,by:PET};
       w.phase='eating';w.due=eatUntil;
       s.home.kind='eat';
       s.home.activity='从零食柜拿了'+item.label+'拿在手上吃';
-      log(ctx,now,'玥玥','从厨房零食柜拿了'+item.unit+item.label+'拿在手上开吃（剩余'+s.pantry[kind]+'份）');return;
+      log(ctx,now,PET,'从厨房零食柜拿了'+item.unit+item.label+'拿在手上开吃（剩余'+s.pantry[kind]+'份）');return;
     } else if(step==='window'){
       s.home.activity='坐在蓝毯躺椅上，面朝观景窗看鱼'+heldSuffix(s,now);
-      log(ctx,now,'玥玥',s.home.activity);
+      log(ctx,now,PET,s.home.activity);
     } else if(step==='move'){
-      log(ctx,now,'玥玥','到了'+spotOf(...w.dest).label);
+      log(ctx,now,PET,'到了'+spotOf(...w.dest).label);
     } else if(step==='sip'){
-      if(s.cup?.holder!=='玥玥'){interrupt(s,ctx,now,'手里没有热饮');return;}
+      if(!isPetCup(s.cup)){interrupt(s,ctx,now,'手里没有热饮');return;}
       const wd=warmthDrink(s.cup,now);
       const drinkUntil=s.cup.drinkUntil && s.cup.drinkUntil>now ? s.cup.drinkUntil : now+DRINK_MS;
       s.cup.drinkUntil=drinkUntil;
       w.phase='drinking';w.due=drinkUntil;
       s.home.kind='drink';s.home.activity='双手捧着'+wd+'小口喝';
-      log(ctx,now,'玥玥','双手捧着'+wd+'开始喝');return;
+      log(ctx,now,PET,'双手捧着'+wd+'开始喝');return;
     } else if(step==='serve_owner'){
-      if(s.cup?.holder!=='玥玥'){interrupt(s,ctx,now,'手里没有热饮');return;}
+      if(!isPetCup(s.cup)){interrupt(s,ctx,now,'手里没有热饮');return;}
       const wd=warmthDrink(s.cup,now);
       delete s.cup.drinkUntil;
       s.cup.holder='主人';s.home.activity='把'+wd+'递给了主人';
-      log(ctx,now,'玥玥','把自己捧着的'+wd+'递给了主人');
+      log(ctx,now,PET,'把自己捧着的'+wd+'递给了主人');
     } else if(step==='eat_snack'){
       if(!s.snack){interrupt(s,ctx,now,'手里没有零食');return;}
       w.phase='eating';w.due=s.snack.eatUntil||now+4000;
@@ -216,7 +219,7 @@ function settle(s,ctx,now) {
       }else{
         w.phase='changing';w.due=now+CHANGE_OUTFIT_MS;
         s.home.kind='idle';s.home.activity='在衣柜前换'+item.label;
-        log(ctx,now,'玥玥','打开卧室衣柜，开始换上'+item.label);return;
+        log(ctx,now,PET,'打开卧室衣柜，开始换上'+item.label);return;
       }
     }
   } else if(w.phase==='steeping'){
@@ -224,12 +227,12 @@ function settle(s,ctx,now) {
     if(s.cup || s.kettle!=='boiled'){interrupt(s,ctx,now,'茶具刚被用过');return;}
     s.kettle='empty';
     const hasLaterSteps=w.steps.length>1;
-    s.cup=hasLaterSteps?{holder:'玥玥',drink,at:now}:{holder:'玥玥',drink,at:now,drinkUntil:now+DRINK_MS};
+    s.cup=hasLaterSteps?{holder:PET,drink,at:now}:{holder:PET,drink,at:now,drinkUntil:now+DRINK_MS};
     s.home.kind=hasLaterSteps?s.home.kind:'drink';
     s.home.activity=hasLaterSteps?('端着刚泡好的'+full):('双手捧着刚泡好的'+full+'小口喝');
-    log(ctx,now,'玥玥',drink==='cocoa'?'冲好热可可倒进杯里，双手捧在手上':'泡好热茶并倒进杯里，双手捧在手上');
+    log(ctx,now,PET,drink==='cocoa'?'冲好热可可倒进杯里，双手捧在手上':'泡好热茶并倒进杯里，双手捧在手上');
   } else if(w.phase==='drinking'){
-    if(s.cup?.holder==='玥玥') finishDrink(s,ctx,now);
+    if(isPetCup(s.cup)) finishDrink(s,ctx,now);
   } else if(w.phase==='eating'){
     if(s.snack) finishSnack(s,ctx,now);
   } else if(w.phase==='changing'){
@@ -237,7 +240,7 @@ function settle(s,ctx,now) {
     s.outfit=kind;
     s.home.kind='react_happy';
     s.home.activity='在衣柜前换好了'+item.label;
-    log(ctx,now,'玥玥','在衣柜前换上了'+item.label);
+    log(ctx,now,PET,'在衣柜前换上了'+item.label);
   }
   w.steps.shift();nextStep(s,ctx,now);
 }
@@ -257,13 +260,13 @@ function tick(s,ctx,now) {
     if(s.garden.care?.task || s.garden.care?.queue?.length || s.garden.care?.pendingConflict || s.garden.care?.forceUntil>at){
       const result=caretaker(s,at,s.garden.care.forceUntil>at).tick(at);
       s.home=result.state;
-      for(const e of s.garden.care.recent||[])if(!oldReceipts.has(e.id))log(ctx,e.at,'玥玥',e.message,'菜园');
+      for(const e of s.garden.care.recent||[])if(!oldReceipts.has(e.id))log(ctx,e.at,PET,e.message,'菜园');
     }else s.home=advanceHomeState(s.home,at,{directed:true}).state;
-    if(wasWalking&&!s.home.walking&&!s.work)log(ctx,at,'玥玥','到达'+(spotOf(s.home.room,s.home.spot)?.label||'指定的位置'),'到达');
-    if(wasAsleep!==s.home.asleep)log(ctx,at,'玥玥',s.home.asleep?'已在床上睡着':'已经醒来');
+    if(wasWalking&&!s.home.walking&&!s.work)log(ctx,at,PET,'到达'+(spotOf(s.home.room,s.home.spot)?.label||'指定的位置'),'到达');
+    if(wasAsleep!==s.home.asleep)log(ctx,at,PET,s.home.asleep?'已在床上睡着':'已经醒来');
     if(s.boilsAt && at>=s.boilsAt){s.kettle='boiled';log(ctx,s.boilsAt,'水壶','水烧开了，水壶自动断电');s.boilsAt=0;}
-    if(s.hold && at>=s.hold.until){s.hold=null;log(ctx,at,'房间','抱起操作结束，玥玥留在原处');}
-    if(s.clip && at>=s.clip.until){log(ctx,s.clip.until,'玥玥','结束了'+s.clip.label);s.clip=null;}
+    if(s.hold && at>=s.hold.until){s.hold=null;log(ctx,at,'房间','抱起操作结束，'+PET+'留在原处');}
+    if(s.clip && at>=s.clip.until){log(ctx,s.clip.until,PET,'结束了'+s.clip.label);s.clip=null;}
     if(s.cup?.drinkUntil && at>=s.cup.drinkUntil && s.work?.phase!=='drinking') finishDrink(s,ctx,s.cup.drinkUntil);
     if(s.snack?.eatUntil && at>=s.snack.eatUntil && s.work?.phase!=='eating') finishSnack(s,ctx,s.snack.eatUntil);
     for(let j=0;s.work && s.work.due<=at && j<9;j++)settle(s,ctx,at);
@@ -276,9 +279,9 @@ function act(s,ctx,op,arg,actor,now) {
   if(op==='cancel_job'){
     if(!ctx.scope || ctx.source!=='自主时间')throw Error('没有对应的自主时间行动');
     if(s.work?.scope===ctx.scope){interrupt(s,ctx,now,'主人开始聊天');halt(s,now);}
-    if(s.clip?.scope===ctx.scope){log(ctx,now,'玥玥','停下了'+s.clip.label,'中断');s.clip=null;}
+    if(s.clip?.scope===ctx.scope){log(ctx,now,PET,'停下了'+s.clip.label,'中断');s.clip=null;}
     const care=s.garden.care, job=care.task;
-    if(job?.requestId===ctx.scope){s.home=endGardenWork(s.home,job,now,'主人开始聊天');finishGardenJob(s.garden,job,false,'自主菜园行动已暂停',now,'cancelled');log(ctx,now,'玥玥','暂停了手头的菜园行动','中断');}
+    if(job?.requestId===ctx.scope){s.home=endGardenWork(s.home,job,now,'主人开始聊天');finishGardenJob(s.garden,job,false,'自主菜园行动已暂停',now,'cancelled');log(ctx,now,PET,'暂停了手头的菜园行动','中断');}
     if(care.queue.some(j=>j.requestId===ctx.scope)){
       care.queue=care.queue.filter(j=>j.requestId!==ctx.scope);
       const receipt=care.receipts.find(r=>r.requestId===ctx.scope);if(receipt)Object.assign(receipt,{status:'cancelled',message:'自主时间已暂停',at:now});
@@ -299,7 +302,7 @@ function act(s,ctx,op,arg,actor,now) {
     return act(s,ctx,'garden_control',ctx.scope?{...job,requestId:ctx.scope}:job,actor,now);
   }
   if(a==='note_event'){
-    const notices={tv_start:'开启了本次电视投屏',tv_stop:'结束了本次电视投屏',invite:'邀请玥玥一起在窗边坐坐',tv_join:'邀请玥玥一起看电视'};
+    const notices={tv_start:'开启了本次电视投屏',tv_stop:'结束了本次电视投屏',invite:'邀请'+PET+'一起在窗边坐坐',tv_join:'邀请'+PET+'一起看电视'};
     if(!Object.hasOwn(notices,arg.note))throw Error('没有这项房间事件');
     log(ctx,now,actor,notices[arg.note]);return {message:notices[arg.note]};
   }
@@ -313,20 +316,20 @@ function act(s,ctx,op,arg,actor,now) {
     return {message:'主人端着一杯新泡的'+full};
   }
   if(a==='offer'){
-    if(s.home.asleep||s.home.sleepPending)throw Error('玥玥正在休息，先叫醒她再递热饮');
+    if(s.home.asleep||s.home.sleepPending)throw Error(PET+'正在休息，先叫醒她再递热饮');
     if(s.cup?.holder!=='主人')throw Error('主人手里还没有泡好的热饮');
     const wd=warmthDrink(s.cup,now);
-    s.cup.holder='玥玥';
+    s.cup.holder=PET;
     s.cup.drinkUntil=now+DRINK_MS;
     if(!s.home.walking){
       s.home.kind='drink';
       s.home.activity='双手捧着主人递来的'+wd+'小口喝';
     }
-    log(ctx,now,'主人','把'+wd+'递给了玥玥，她双手接过来捧着开喝');
-    return {message:'玥玥双手捧着'+wd+'小口开喝'};
+    log(ctx,now,'主人','把'+wd+'递给了'+PET+'，她双手接过来捧着开喝');
+    return {message:PET+'双手捧着'+wd+'小口开喝'};
   }
   if(a==='give_snack'){
-    if(s.home.asleep||s.home.sleepPending)throw Error('玥玥正在休息，先叫醒她再递零食');
+    if(s.home.asleep||s.home.sleepPending)throw Error(PET+'正在休息，先叫醒她再递零食');
     const [kind,item]=snackOf(arg.snack||arg.target);
     if(s.snack)throw Error('她正在吃手里的'+SNACKS[s.snack.kind].label+'，等吃完再递别的');
     if((s.pantry[kind]||0)<=0)throw Error('零食柜里的'+item.label+'吃完了，请先补货');
@@ -336,8 +339,8 @@ function act(s,ctx,op,arg,actor,now) {
       s.home.kind='eat';
       s.home.activity='接过主人递来的'+item.label+'拿在手上吃';
     }
-    log(ctx,now,'主人','从零食柜拿了'+item.unit+item.label+'递给玥玥，她接过来拿在手上开吃（剩余'+s.pantry[kind]+'份）');
-    return {message:'玥玥接过'+item.label+'，拿在手上开吃（柜里剩 '+s.pantry[kind]+' 份）'};
+    log(ctx,now,'主人','从零食柜拿了'+item.unit+item.label+'递给'+PET+'，她接过来拿在手上开吃（剩余'+s.pantry[kind]+'份）');
+    return {message:PET+'接过'+item.label+'，拿在手上开吃（柜里剩 '+s.pantry[kind]+' 份）'};
   }
   if(a==='restock_snacks'){
     const targetRaw=String(arg.snack||arg.target||'').trim();
@@ -353,7 +356,7 @@ function act(s,ctx,op,arg,actor,now) {
     return {message:'零食柜已补满：'+detail};
   }
   if(a==='switch_outfit'){
-    if(s.home.asleep||s.home.sleepPending)throw Error('玥玥正在休息，等醒来再换衣服吧');
+    if(s.home.asleep||s.home.sleepPending)throw Error(PET+'正在休息，等醒来再换衣服吧');
     const [kind,item]=outfitOf(arg.outfit||arg.target);
     if(s.outfit===kind)return {message:'她现在正穿着'+item.label};
     s.outfit=kind;
@@ -361,20 +364,20 @@ function act(s,ctx,op,arg,actor,now) {
       s.home.kind='react_happy';
       s.home.activity='换上了'+item.label;
     }
-    log(ctx,now,actor,(actor==='主人'?'帮玥玥换上了':'换上了')+item.label);
+    log(ctx,now,actor,(actor==='主人'?'帮'+PET+'换上了':'换上了')+item.label);
     return {message:'已换上'+item.label};
   }
   if(a==='stop'){interrupt(s,ctx,now,'行动已停止');halt(s,now);s.clip=null;log(ctx,now,actor,'停止当前房间行动');return {message:'已停下，水壶按自身开关工作'};}
-  if(a==='pickup'){if(s.home.asleep || s.hold)throw Error('现在抱不起来');interrupt(s,ctx,now,'被主人抱起来');halt(s,now);s.hold={until:now+45000};log(ctx,now,actor,'把玥玥抱起来');return {message:'已抱起'};}
+  if(a==='pickup'){if(s.home.asleep || s.hold)throw Error('现在抱不起来');interrupt(s,ctx,now,'被主人抱起来');halt(s,now);s.hold={until:now+45000};log(ctx,now,actor,'把'+PET+'抱起来');return {message:'已抱起'};}
   if(s.hold && a!=='place')throw Error('她正在主人怀里，先放下她');
-  if(a==='clip'){if(!Object.hasOwn(clips,arg.clip)||s.home.asleep)throw Error('现在不能播放这个动作');interrupt(s,ctx,now,'换了动作');halt(s,now);s.clip={clip:arg.clip,label:clips[arg.clip],at:now,until:now+5200,scope:ctx.scope};log(ctx,now,'玥玥','开始'+s.clip.label+'（'+actor+'发起）');return {message:'开始'+s.clip.label};}
+  if(a==='clip'){if(!Object.hasOwn(clips,arg.clip)||s.home.asleep)throw Error('现在不能播放这个动作');interrupt(s,ctx,now,'换了动作');halt(s,now);s.clip={clip:arg.clip,label:clips[arg.clip],at:now,until:now+5200,scope:ctx.scope};log(ctx,now,PET,'开始'+s.clip.label+'（'+actor+'发起）');return {message:'开始'+s.clip.label};}
   if(a==='command'||Object.hasOwn(plans,a)){
-    if(s.home.asleep||s.home.sleepPending)throw Error('玥玥在休息，请先叫醒她');
-    if(s.garden.care.task)throw Error('玥玥正在照料菜园');
+    if(s.home.asleep||s.home.sleepPending)throw Error(PET+'在休息，请先叫醒她');
+    if(s.garden.care.task)throw Error(PET+'正在照料菜园');
     if((a==='brew'||a==='brew_cocoa')&&(s.kettle!=='boiled'||s.cup))throw Error('要先烧开水并腾出空杯');
-    if((a==='make_tea'||a==='make_cocoa')&&s.cup)throw Error(s.cup.holder==='玥玥'?'玥玥手里已经捧着'+warmthDrink(s.cup,now)+'了':'杯子在主人手里，先腾出空杯');
-    if(['sip','serve_owner'].includes(a)&&s.cup?.holder!=='玥玥')throw Error('玥玥手里没有热饮');
-    if(a==='eat_snack'&&!s.snack)throw Error('玥玥手里没有正在吃的零食');
+    if((a==='make_tea'||a==='make_cocoa')&&s.cup)throw Error(isPetCup(s.cup)?PET+'手里已经捧着'+warmthDrink(s.cup,now)+'了':'杯子在主人手里，先腾出空杯');
+    if(['sip','serve_owner'].includes(a)&&!isPetCup(s.cup))throw Error(PET+'手里没有热饮');
+    if(a==='eat_snack'&&!s.snack)throw Error(PET+'手里没有正在吃的零食');
     let chosenSnack='', chosenSnackLabel='';
     if(a==='take_snack'||a==='snack_eat'){
       const [k,item]=snackOf(arg.snack||arg.target);
@@ -392,11 +395,11 @@ function act(s,ctx,op,arg,actor,now) {
     if(a==='command'&&!Object.hasOwn(HOME_LAYOUT.spots[dest[0]]||{},dest[1]))throw Error('未知的家具位置');
     if(s.work?.label===a && (a!=='command'||s.work.dest.join('/')===dest.join('/')) && (!chosenSnack||s.work.snack===chosenSnack) && (!chosenOutfit||s.work.outfit===chosenOutfit))return {message:'这一项已在进行'};
     if((a==='tea_window'||a==='cocoa_window') && s.cup?.holder==='主人')throw Error('杯子在主人手里，等递杯后再去');
-    if(a==='tea_window' && s.cup?.holder==='玥玥' && drinkKey(s.cup)!=='tea')throw Error('杯里装的是热可可，先喝完再泡茶');
-    if(a==='cocoa_window' && s.cup?.holder==='玥玥' && drinkKey(s.cup)!=='cocoa')throw Error('杯里装的是茶，先喝完再冲热可可');
+    if(a==='tea_window' && isPetCup(s.cup) && drinkKey(s.cup)!=='tea')throw Error('杯里装的是热可可，先喝完再泡茶');
+    if(a==='cocoa_window' && isPetCup(s.cup) && drinkKey(s.cup)!=='cocoa')throw Error('杯里装的是茶，先喝完再冲热可可');
     interrupt(s,ctx,now,'改做另一件事');
     const steps=a==='command'?['move']:[...plans[a]];
-    if((a==='tea_window'||a==='cocoa_window') && s.cup?.holder==='玥玥'){delete s.cup.drinkUntil; steps.splice(0,steps.length,'window','sip');}
+    if((a==='tea_window'||a==='cocoa_window') && isPetCup(s.cup)){delete s.cup.drinkUntil; steps.splice(0,steps.length,'window','sip');}
     if((a==='make_tea'||a==='make_cocoa'||a==='tea_window'||a==='cocoa_window') && s.kettle==='boiled' && steps[0]==='boil') steps.shift();
     s.work={label:a,steps,dest,snack:chosenSnack,outfit:chosenOutfit,source:ctx.source,scope:ctx.scope};
     const planLabel={
@@ -427,24 +430,26 @@ function act(s,ctx,op,arg,actor,now) {
   if(!r.changed)throw Error(a==='wake'?'她已经醒着':'动作没有生效');
   s.home=r.state;
   if(ROOM_ACTIONS.includes(a))s.social=applyRoomAction(s.social,safe).state;
-  const message=(r.event?.text||a).replaceAll('有人','主人').replace('你把她','主人把玥玥');
+  const message=(r.event?.text||a).replaceAll('有人','主人').replace('你把她','主人把'+PET);
   log(ctx,now,actor,message+(r.event?.reaction?'，'+r.event.reaction:''));
   return {message,event:r.event};
 }
 export function handle(q) {
+  if (typeof q?.botName === 'string' && q.botName.trim()) PET = q.botName.trim();
+  if (typeof q?.ownerName === 'string' && q.ownerName.trim()) OWNER = q.ownerName.trim();
   const now=q.now??Date.now(),s=q.state||initial(now,q.legacy),ctx={events:[],source:q.source,scope:q.scope};
   ensureItems(s,now);
   tick(s,ctx,now);
   if(q.external && q.external!==s.external){
     if(media[q.external]){
-      log(ctx,now,'玥玥',media[q.external],'联动');
+      log(ctx,now,PET,media[q.external],'联动');
       const h=s.home;
       if(!q.external.endsWith('_done') && !s.work && !s.hold && !h.route && !h.asleep && !h.sleepPending && h.needs.pain<.7 && !s.garden.care.task){
         const dest=['letter','working'].includes(q.external)?['her_room','desk']:['living','tv'];
         if(h.room!==dest[0]||h.spot!==dest[1])walk(s,...dest,now);
       }
     }
-    else if(media[s.external]&&!s.external.endsWith('_done'))log(ctx,now,'玥玥',media[s.external]+'的状态已结束','联动');
+    else if(media[s.external]&&!s.external.endsWith('_done'))log(ctx,now,PET,media[s.external]+'的状态已结束','联动');
     s.external=q.external;
   }
   let result={};
@@ -459,10 +464,13 @@ export function handle(q) {
   v.life={
     kettle:s.kettle,
     remaining:Math.max(0,Math.ceil((s.boilsAt-now)/1000)),
-    cup:s.cup?.holder||'',
+    botName:PET,
+    ownerName:OWNER,
+    cup:s.cup?(isPetCup(s.cup)?PET:OWNER):'',
+    cupOwner:s.cup?(isPetCup(s.cup)?'pet':'owner'):'',
     drink:dk,
     drinkLabel:s.cup?warmthDrink(s.cup,now):'',
-    drinking:Boolean(s.cup?.holder==='玥玥' && (s.work?.phase==='drinking' || s.cup?.drinkUntil)),
+    drinking:Boolean(isPetCup(s.cup) && (s.work?.phase==='drinking' || s.cup?.drinkUntil)),
     temperature:temperature(s.cup?.at,now),
     snack:s.snack?.kind||'',
     snackLabel:s.snack?SNACKS[s.snack.kind].label:'',

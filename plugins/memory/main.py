@@ -321,7 +321,7 @@ class Main(star.Star):
             return PRIVATE_ONLY
         kw = (keyword or "").strip()
         if not kw:
-            return "给个关键词，本鱼才知道钉哪条。"
+            return "给个关键词，我才知道钉哪条。"
         items = self._load()
         hits = [it for it in items if kw in it["text"] or kw in it["tags"]]
         if not hits:
@@ -381,7 +381,7 @@ class Main(star.Star):
             return PRIVATE_ONLY
         kw = (keyword or "").strip()
         if not kw:
-            return "给个关键词，本鱼才知道作废哪条。"
+            return "给个关键词，我才知道作废哪条。"
         items = self._load()
         hits = [it for it in items
                 if (kw in it["text"] or kw in it["tags"]) and not it.get("superseded_by")]
@@ -389,7 +389,7 @@ class Main(star.Star):
             return f"没找到带「{kw}」的、还没作废的记忆。"
         if len(hits) > 1:
             brief = "；".join(it["text"][:22] for it in hits[:4])
-            return f"带「{kw}」的有 {len(hits)} 条，本鱼不替你挑：{brief}。说准一点。"
+            return f"带「{kw}」的有 {len(hits)} 条，我不替你挑：{brief}。说准一点。"
         hit = hits[0]
         hit["superseded_by"] = "作废 %s：%s" % (
             time.strftime("%Y-%m-%d %H:%M"), (why or "记错了")[:40])

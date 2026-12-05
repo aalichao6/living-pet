@@ -1,6 +1,19 @@
+const petName = () => globalThis.__PET_NAME__ || '小宠';
+function syncPetNameUI(rawName) {
+  const n = String(rawName || '').trim();
+  if (!n || globalThis.__PET_NAME__ === n) return;
+  globalThis.__PET_NAME__ = n;
+  document.title = `${n}的家 · 大平层`;
+  const h1 = document.querySelector('h1'); if (h1) h1.textContent = `${n}的家`;
+  const actH3 = document.querySelector('#petActions h3'); if (actH3) actH3.textContent = `${n}动作`;
+  const tvLbl = document.querySelector('.tv-companion-label'); if (tvLbl) tvLbl.textContent = `${n} · 陪你一起看`;
+  const chatB = document.querySelector('#chatDrawer header b'); if (chatB) chatB.textContent = `和房间里的${n}聊聊`;
+  const chatNote = document.querySelector('.chat-note'); if (chatNote) chatNote.textContent = `房间私聊 · 与主人 QQ 共用${n}的对话和房间经历`;
+  const gH2 = document.querySelector('#gardenPanel h2'); if (gH2) gH2.textContent = `${n}的菜园`;
+}
 import {deckY,floorLevel,lowerRooms} from './lower-layout.js';
 import { endpoint,reflectAccess,needsUnlock,syncChat,wireChat,invite } from './room-client.js';
-// 玥玥的家 —— 页面表现层。
+// living-pet Room —— 页面表现层。
 // 事实/行为在 src/home-state.js；这里只读快照、画房间、处理相机与交互。
 import * as THREE from './vendor/three.module.js';
 import { createWorld } from './world.js';
@@ -1208,7 +1221,7 @@ function applyRoofPref(announce = false) {
     if (roofHidden) {
       note.textContent = '已临时掀开屋顶；点「盖回屋顶」或左侧按钮恢复';
     } else if (isTranslucent) {
-      note.textContent = '透视状态（30%）：保留木梁轮廓，可清晰看透屋内的玥玥';
+      note.textContent = `透视状态（30%）：保留木梁轮廓，可清晰看透屋内的${petName()}`;
     } else {
       note.textContent = '完整坡屋顶外观（100%），点左侧切为 30% 透视';
     }
@@ -1308,7 +1321,10 @@ function applyState(next) {
   reflectAccess(next.unlocked);
   if(!SHOT && next.life){
     const t=next.life, water={empty:'水壶是空的',boiling:`烧水中（${t.remaining||0}s）`,boiled:'水已烧开'}[t.kettle]||'水壶是空的';
-    const drinkText=t.cup?(t.cup==='玥玥'?(t.drinking?`玥玥正捧着喝${t.drinkLabel||'热饮'}`:`玥玥双手捧着${t.drinkLabel||'热饮'}`):`主人端着${t.drinkLabel||'热饮'}`):'空杯';
+    if(t.botName) syncPetNameUI(t.botName);
+    const _pet=petName(), _owner=t.ownerName||'主人';
+    const _petCup=t.cupOwner?t.cupOwner==='pet':(Boolean(t.cup)&&t.cup!==_owner&&t.cup!=='主人');
+    const drinkText=t.cup?(_petCup?(t.drinking?`${_pet}正捧着喝${t.drinkLabel||'热饮'}`:`${_pet}双手捧着${t.drinkLabel||'热饮'}`):`${_owner}端着${t.drinkLabel||'热饮'}`):'空杯';
     if($('teaState')) $('teaState').textContent=`${water} · ${drinkText}`;
     if($('windowState')) $('windowState').textContent='鲸鱼灯'+(t.whaleLamp?'亮':'灭');
     applyOutfit(t.outfit || 'default');
@@ -1585,7 +1601,7 @@ function showPetAction(clip, label) {
     });
   } catch { petActionOverride = null; toast('这个动作没加载出来'); return; }
   setBubble(label, Math.min(duration, 6000));
-  toast(`玥玥：${label}`);
+  toast(`${petName()}：${label}`);
   setTimeout(() => {
     if (petActionOverride?.token === token) { petActionOverride = null; syncCharacter(); }
   }, duration + 120);
@@ -1604,7 +1620,7 @@ async function act(action, extra = {}) {
   pendingAction = action;
   try {
     if (action === 'lamp' && extra.on && state.her?.asleep) {
-      toast('玥玥睡着了，先叫醒她就能开灯。');
+      toast(`${petName()}睡着了，先叫醒她就能开灯。`);
       return;
     }
     const id = crypto.randomUUID();
@@ -1626,7 +1642,7 @@ async function act(action, extra = {}) {
         return;
       }
       if (extra.on && state.her?.asleep) {
-        toast('玥玥睡着了，先叫醒她就能开灯。');
+        toast(`${petName()}睡着了，先叫醒她就能开灯。`);
         return;
       }
       res = await send();
@@ -1647,7 +1663,7 @@ async function act(action, extra = {}) {
     const msg = { pet: '她眯起眼睛，尾巴晃了一下', feed: '小鱼干被她叼走了', water: '她捧着杯子小口喝', play: '她被逗笑了', talk: '这句话贴到墙上了', sleep: '灯关了，她钻进被窝', wake: '她揉着眼睛坐起来', lamp: '灯换了状态', command: '她朝那边走过去', go: '她朝你指的地方走过去', place: '她乖乖落在你放下的地方' }[action];
     const lampStatus = state.env?.lamp;
     const confirmed = action === 'lamp'
-      ? (extra.on && !lampStatus && state.her?.asleep ? '玥玥睡着了，先叫醒她就能开灯。'
+      ? (extra.on && !lampStatus && state.her?.asleep ? `${petName()}睡着了，先叫醒她就能开灯。`
         : lampStatus ? '室内灯已打开' : '室内灯已关闭')
       : data.message || msg;
     if (confirmed) toast(confirmed);
@@ -1827,7 +1843,7 @@ $('talkInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendT
 const visitLower=document.createElement('button');visitLower.type='button';visitLower.textContent='去 -1 楼';
 visitLower.addEventListener('click',()=>setMode('first','observatory'));
 document.querySelector('#cams').append(visitLower);
-const inviteLower=document.createElement('button');inviteLower.type='button';inviteLower.className='act';inviteLower.style.gridColumn='1 / -1';inviteLower.textContent='请玥玥去海底窗前';
+const inviteLower=document.createElement('button');inviteLower.type='button';inviteLower.className='act';inviteLower.style.gridColumn='1 / -1';inviteLower.textContent=`请${petName()}去海底窗前`;
 inviteLower.addEventListener('click',()=>act('command',{room:'observatory',spot:'window'}));
 document.querySelector('[data-act=invite_sea]')?.after(inviteLower);
 document.querySelectorAll('#cams button[data-cam]').forEach((b) => {
@@ -1909,7 +1925,7 @@ async function watchTogether() {
   if (!tvStream) { toast('先把标签页投到电视上，再一起看'); return; }
   if (tvOverlayMode === 'off') setTvOverlayMode('50');
   focusTvCompanion();
-  showTvQuote('已邀请玥玥到电视前', 5200);
+  showTvQuote(`已邀请${petName()}到电视前`, 5200);
   setBubble('收到一起看电视的邀请', 5200);
   if (state?.her?.asleep) {
     await act('wake');
@@ -1972,9 +1988,9 @@ $('tvFollowBtn')?.addEventListener('click', () => {
   applyTvFollow();
   if (tvFollowOn) {
     void takeHerToTv();
-    toast('玥玥跟过来了：她在左下角陪你一起看电视');
+    toast(`${petName()}跟过来了：她在左下角陪你一起看电视`);
   } else {
-    toast('玥玥不再跟随；电视还在继续');
+    toast(`${petName()}不再跟随；电视还在继续`);
   }
 });
 $('tvCompanionSize')?.addEventListener('input', (event) => {
@@ -1988,7 +2004,7 @@ $('tvCompanionBubbleBtn')?.addEventListener('click', () => {
   applyTvBubblePref();
   syncTvOpinionTimer();
   if (tvBubbleOn && tvFollowOn && tvStream) requestTvOpinion(false);
-  else if (!tvBubbleOn) toast('玥玥的气泡已关闭');
+  else if (!tvBubbleOn) toast(`${petName()}的气泡已关闭`);
 });
 $('tvCompanionShotBtn')?.addEventListener('click', () => requestTvOpinion(true));
 $('tvWatchBtn')?.addEventListener('click', watchTogether);

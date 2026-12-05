@@ -26,7 +26,7 @@ MIN_ACTIVE_COMMENT_TS = 1760000000
 TZ = timezone(timedelta(hours=8))
 DAILY_LIMIT = 0  # 0 = 不限
 
-REFUSE = "发说说、回评论这些事只跟主人私下聊，群里本鱼不做。"
+REFUSE = "发说说、回评论这些事只跟主人私下聊，群里我不做。"
 
 
 def _log(msg: str) -> None:

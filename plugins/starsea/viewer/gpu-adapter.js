@@ -38,7 +38,7 @@ function drawOverlay(center){
     else{const title=document.createElement('strong'),sub=document.createElement('span');title.textContent=group.label+' · '+group.count;sub.textContent=group.sub;panel.append(title,sub);}
     fragment.append(panel);
   }
-  if(center){const label=document.createElement('span');label.className='gpu-center-label';label.textContent='小鲸鲸';Object.assign(label.style,{left:center.x+'px',top:center.y+19+'px'});fragment.append(label);}
+  if(center){const label=document.createElement('span');label.className='gpu-center-label';label.textContent=(typeof DATA!=='undefined'&&DATA.bot_name)?DATA.bot_name:'小宠';Object.assign(label.style,{left:center.x+'px',top:center.y+19+'px'});fragment.append(label);}
   const candidates=projected.filter(p=>p.n===selected||p.n===hovered||(query&&hits.has(p.n.id))).sort((a,b)=>(b.n===selected)-(a.n===selected)||(b.n===hovered)-(a.n===hovered)||a.depth-b.depth).slice(0,query?5:2);
   const placed=[];
   for(const p of candidates){

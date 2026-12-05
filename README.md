@@ -99,10 +99,11 @@ python scripts/start.py --with-astrbot --open
 
 - **底层框架与第三方插件/模块原作者**：
   - [AstrBot (`AstrBotDevs/AstrBot`)](https://github.com/AstrBotDevs/AstrBot) 团队及社区插件生态贡献者
-  - 3D/2D 房间与菜园引擎上游作者：`Derpyu520`、`qq-bridge / QSH contributors`、`sh2234113`（MIT）
+  - 3D 房间建模与菜园引擎上游作者：特别致谢 **[`sh2234113/feiyu-room-template`](https://github.com/sh2234113/feiyu-room-template)** 作者 `sh2234113`（本项目 3D 房间的建模与场景底座参考了该项目），以及 `Derpyu520`、`qq-bridge / QSH contributors`（MIT）
+  - 自主刷 B 站功能参考来源：特别致谢 **`dsh-bili-scroll`** 插件作者（[`c1overzz/dsh-bili-scroll`](https://github.com/c1overzz/dsh-bili-scroll)），本项目 `plugins/bili/` 的刷 B 站与阅读筛选能力参照该插件修改
   - 听觉插件音频特征推理组件（PANNs / `torchlibrosa`）作者：`Qiuqiang Kong` 等（[audioset_tagging_cnn](https://github.com/qiuqiangkong/audioset_tagging_cnn)，MIT / CC BY 4.0）
   - 相关桌宠与陪伴生态启发：`PC2005-cloud`（[dsh-pet](https://github.com/PC2005-cloud/dsh-pet)）、`ckz`（`dsh-world`）及 `Minecraft / Numen` 伴侣联动生态开发者
-- **核心开源库与工具作者**：`Three.js`（`mrdoob` 等）、`aiocqhttp`、`aiohttp`、`Playwright`、`faster-whisper`（`SYSTRAN`）、`PyAudioWPatch`（`s0d3s`）、`FFmpeg`、`Pillow`、`Electron` 及 `NapCatQQ / Lagrange.Core / LLOneBot` 等 OneBot v11 生态开发者
+- **核心开源库、桥接生态与工具作者**：`Three.js`（`mrdoob` 等）、`aiocqhttp`、`aiohttp`、`Playwright`、`faster-whisper`（`SYSTRAN`）、`PyAudioWPatch`（`s0d3s`）、`FFmpeg`、`Pillow`、`Electron`，以及 `SnowLuma`（仓库作者目前实际使用的 QQ 桥接协议端，独立部署不随仓分发）、`NapCatQQ`、`Lagrange.Core`、`LLOneBot` 等 OneBot v11 协议端开发者
 - **美术与视觉素材创作者**：`PC2005-cloud (dsh-pet)`、扩展服装与立绘的各位原画师与权利人、`Poly Haven (Greg Zaal)` 及 `Tetiaroa Society`
 
 ### 许可证与声明文件

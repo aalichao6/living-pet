@@ -118,14 +118,11 @@ def _norm_who(who: str) -> str:
         return ""
     if w.isdigit():
         return w
-    if w in ("我", "本鱼", "鲸鲸"):
+    if w in ("我", "她") or w in IDS.self_labels:
         return IDS.bot_qq
-    # 2026-10-31 补：之前漏了「他」——流水里用户那条的说话人写的就是「他」，
-    # 于是筛出来的 who 就成了字符串「他」，星图上单独多出一个扇区。
-    if w in ("他", "主人", "爹", "老爹", "月"):
+    # 2026-10-31 补：流水里用户那条的说话人可能写成「他」或主人称呼。
+    if w in ("他", "主人", "爹", "老爹", IDS.owner_name):
         return IDS.owner_qq
-    if w in ("她", "小鲸鲸", "小肥鱼"):
-        return IDS.bot_qq
     m = _name2id()
     if w in m:
         return m[w]
@@ -321,7 +318,7 @@ class Main(star.Star):
             pass
 
     async def _weekly_check(self) -> None:
-        """每周日记一行 M6：记忆/史库/归档/筛子/本鱼 surface。"""
+        """每周日记一行 M6：记忆/史库/归档/筛子汇总。"""
         script = ""
         if not (os.path.isfile(script) and os.path.isfile(PYTHON)):
             return

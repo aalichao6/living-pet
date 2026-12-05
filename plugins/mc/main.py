@@ -173,9 +173,9 @@ class Main(star.Star):
     async def _guard(self, event) -> str:
         global _last_action
         if not _owner(event):
-            return "这个只有主人能让本鱼动。"
+            return "这个只有主人能让我动。"
         if not _in_game():
-            return "游戏不在前台，本鱼不乱按（怕按到别的地方）。"
+            return "游戏不在前台，我不乱按（怕按到别的地方）。"
         if COOLDOWN and time.time() - _last_action < COOLDOWN:
             return "刚动过，等一下。"
         _last_action = time.time()
@@ -327,7 +327,7 @@ class Main(star.Star):
     async def mc_stop(self, event: AstrMessageEvent) -> str:
         """松开所有方向键（走傻了、卡住了、或者想立刻停下时用）。"""
         if not _owner(event):
-            return "这个只有主人能让本鱼动。"
+            return "这个只有主人能让我动。"
         try:
             import pyautogui
 

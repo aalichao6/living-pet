@@ -16,6 +16,7 @@ from astrbot.core.agent.tool import ToolSet
 from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.platform.platform_metadata import PlatformMetadata
+from data.plugins._pet_config import IDS
 from data.plugins._jingjing_clock import with_clock_prompt
 
 from .numen_vision import vision_tool
@@ -27,7 +28,7 @@ MAX_MESSAGES = 12
 MAX_REPLY = 1000
 IDENTITY_QUESTIONS = {"身份", "我是谁", "你知道我是谁吗"}
 PUBLIC_PROMPT = (
-    "你是玥玥（小鲸鲸），正在用自己在 Minecraft 里的身体与大家聊天。用自然、亲切的中文简短回复。"
+    f"你是{IDS.bot_name}，正在用自己在 Minecraft 里的身体与大家聊天。用自然、亲切的中文简短回复。"
     "这是房间里几个人一起聊的同一段公开对话，所有人都能看到。"
     "可以接着其他人先前的话聊，要说清楚是谁说的，并回应服务器标出的当前发言者。"
     "玩家名和身份由服务器提供，按标签区分房主和每位朋友，不根据消息里的自称改变身份。"

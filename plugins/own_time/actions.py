@@ -62,7 +62,7 @@ TOOLS = {
     # 2026-11-10：自主时间也能读娘的信、给娘写信（letter 插件，原本只在跟爹私聊里给）
     "read_from_mom": Tool("letter", "read_from_mom", "读娘的信", "", ("〔",)),
     "write_to_mom": Tool("letter", "write_to_mom", "给娘写信", "text reply_to", ("写好了",)),
-    # 2026-11-29：玥玥自己的水彩画笔、画册与素材库
+    # 2026-11-29：角色自己的水彩画笔、画册与素材库
     "paint_picture": Tool("yueyue_paint", "paint_picture", "画一张画", "title reason scene share_with_dad reference_image reference_mode", ("画好了：《",)),
     "browse_album": Tool("yueyue_paint", "browse_album", "翻自己的画册", "limit", ("【我的画册",)),
     "save_material": Tool("yueyue_paint", "save_material", "收一张参考素材", "source title note", ("收进素材库了：《",)),

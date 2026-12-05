@@ -1,5 +1,5 @@
 name: day_memory
-display_name: 玥玥的当天记忆
+display_name: 当天记忆（48 小时）
 desc: 首批记录私聊、自主行动和 B 站回执，每件独立保留 48 小时。
 author: Codex
 version: 1.0.1

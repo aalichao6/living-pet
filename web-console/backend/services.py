@@ -737,13 +737,7 @@ def build_starsea() -> dict[str, Any]:
     mod.write_json(payload)
     mod.write_html(payload)
 
-    # Personalize display title in generated HTML with configured bot_name
     out_html = Path(mod.OUT_HTML)
-    if out_html.is_file() and ids.bot_name and ids.bot_name != "小鲸鲸":
-        html = out_html.read_text(encoding="utf-8")
-        html = html.replace("小鲸鲸的识海", f"{ids.bot_name}的识海").replace("小鲸鲸的记忆快照", f"{ids.bot_name}的记忆快照")
-        _atomic_write_text(out_html, html)
-
     return {
         "ok": True,
         "nodes": len(payload.get("nodes") or []),

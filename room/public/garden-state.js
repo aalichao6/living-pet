@@ -1,3 +1,4 @@
+const _pet = () => globalThis.__PET_NAME__ || '小宠';
 // 海风菜园：纯状态机。浏览器与服务端共享作物目录，时间及存档以服务端为准。
 // advanceGarden 不修改输入；水分只在实际生长时消耗，离线结算与逐次结算等价。
 const MINUTE = 60_000;
@@ -53,7 +54,7 @@ export function normalizeGardenCare(raw = {}) {
   return {
     autoEnabled:raw?.autoEnabled!==false,nextId:stock(raw?.nextId),rotation:stock(raw?.rotation),nextPlanAt:timestamp(raw?.nextPlanAt,0),
     forceUntil:timestamp(raw?.forceUntil,0),
-    status:clean(raw?.status)||'玥玥会在空闲时照料菜园',
+    status:clean(raw?.status)||`${_pet()}会在空闲时照料菜园`,
     pendingConflict:(()=>{
       const c=raw?.pendingConflict;
       if(!object(c)||!clean(c.id,64)||!clean(c.question,260))return null;

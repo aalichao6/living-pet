@@ -1,3 +1,4 @@
+const _pet = () => globalThis.__PET_NAME__ || '小宠';
 import { CROPS, GARDEN_RULES } from './garden-state.js';
 
 const byId = new Map(CROPS.map((crop) => [crop.id, crop]));
@@ -41,11 +42,11 @@ export function mountGardenUI({ onAction, onControl, onSelectPlot, onClose, onHo
   const panel = el('section', 'garden-panel');
   panel.id = 'garden-panel';
   panel.hidden = true;
-  panel.setAttribute('aria-label', '玥玥的菜园');
+  panel.setAttribute('aria-label', `${_pet()}的菜园`);
   const header = el('header', 'garden-header');
   const heading = el('div', 'garden-heading');
   heading.append(el('p', 'garden-eyebrow', '后院小日子 · 从一粒种子开始'));
-  heading.append(el('h2', '', '玥玥的菜园'));
+  heading.append(el('h2', '', `${_pet()}的菜园`));
   const headerTools = el('div', 'garden-header-tools');
   const collapse = button('garden-icon-button', '−', () => {
     collapsed = !collapsed;
@@ -70,7 +71,7 @@ export function mountGardenUI({ onAction, onControl, onSelectPlot, onClose, onHo
   const body = el('div', 'garden-body');
   const stewardship = el('div', 'garden-stewardship');
   const stewardshipCopy = el('div', 'garden-stewardship-copy');
-  const stewardshipTitle = el('strong', '', '玥玥的照料安排');
+  const stewardshipTitle = el('strong', '', `${_pet()}的照料安排`);
   const stewardshipStatus = el('span', 'garden-stewardship-status', '正在看看她的安排…');
   stewardshipStatus.setAttribute('role', 'status');
   stewardshipStatus.setAttribute('aria-live', 'polite');
@@ -79,9 +80,9 @@ export function mountGardenUI({ onAction, onControl, onSelectPlot, onClose, onHo
   const autoToggle = button('garden-auto-toggle', '自主照料', () => invoke({ type: 'auto', enabled: !view?.care?.autoEnabled }, true));
   autoToggle.setAttribute('role', 'switch');
   autoToggle.setAttribute('aria-checked', 'false');
-  autoToggle.setAttribute('aria-label', '玥玥自主照料菜园');
-  const callHer = button('garden-call-her', '请她来', () => invoke({ type: 'visit' }, true), '请玥玥来菜园');
-  const startCare = button('garden-start-care', '开始照料', () => startCareNow(), '让玥玥现在放下手头的事去照料菜园');
+  autoToggle.setAttribute('aria-label', `${_pet()}自主照料菜园`);
+  const callHer = button('garden-call-her', '请她来', () => invoke({ type: 'visit' }, true), `请${_pet()}来菜园`);
+  const startCare = button('garden-start-care', '开始照料', () => startCareNow(), `让${_pet()}现在放下手头的事去照料菜园`);
   stewardshipControls.append(autoToggle, startCare, callHer);
   stewardship.append(stewardshipCopy, stewardshipControls);
   // 菜园里的通用相处功能。床、电视、房间导航等和屋子强绑定的入口不搬过来。
@@ -97,7 +98,7 @@ export function mountGardenUI({ onAction, onControl, onSelectPlot, onClose, onHo
     socialGrid.append(button('garden-social-button', label, () => onHomeAction?.(action), label));
   }
   companionship.append(companionshipTitle, socialGrid);
-  companionship.append(el('p', 'garden-grab-hint', '按住玥玥可以把她抱起来，松手放到菜园里的田边；开启开放或组合视角后可用 W/A/S/D 和方向键看她。'));
+  companionship.append(el('p', 'garden-grab-hint', `按住${_pet()}可以把她抱起来，松手放到菜园里的田边；开启开放或组合视角后可用 W/A/S/D 和方向键看她。`));
   const conflict = el('section', 'garden-conflict');
   conflict.hidden = true;
   conflict.setAttribute('role', 'alertdialog');
@@ -234,7 +235,7 @@ export function mountGardenUI({ onAction, onControl, onSelectPlot, onClose, onHo
     el('p', '', '每一茬可施肥一次，帮助作物生长并增加收成。成熟后采收，果蔬会存进仓库。'),
     el('p', '', '把收成出售换金币，再去种子铺补充种子和堆肥。采收后的菜地可以接着播种。')
   );
-  careCopy.append(el('p', '', '开启自主照料后，玥玥会走到菜园安排翻土、播种、浇水、施肥和采收，也会出售收成、补充种子与堆肥。累了、饿了或睡觉时，她会先照顾自己；你仍然可以随时帮忙。'));
+  careCopy.append(el('p', '', `开启自主照料后，${_pet()}会走到菜园安排翻土、播种、浇水、施肥和采收，也会出售收成、补充种子与堆肥。累了、饿了或睡觉时，她会先照顾自己；你仍然可以随时帮忙。`));
   care.append(careCopy);
   grow.append(care);
 
@@ -396,7 +397,7 @@ export function mountGardenUI({ onAction, onControl, onSelectPlot, onClose, onHo
     if (busy || !view || disposed) return;
     busy = true;
     feedbackTone = '';
-    feedbackMessage = isControl ? '正在告诉玥玥…' : '正在照料这片小菜园…';
+    feedbackMessage = isControl ? `正在告诉${_pet()}…` : '正在照料这片小菜园…';
     render();
     try {
       const result = await (isControl ? onControl?.(action) : onAction?.(action));
@@ -438,13 +439,13 @@ export function mountGardenUI({ onAction, onControl, onSelectPlot, onClose, onHo
     const careEnabled = care?.autoEnabled === true;
     autoToggle.classList.toggle('is-on', careEnabled);
     autoToggle.setAttribute('aria-checked', String(careEnabled));
-    autoToggle.title = careEnabled ? '暂停玥玥自主照料；手动操作仍然可用' : '让玥玥自行安排种植、采收和补给';
+    autoToggle.title = careEnabled ? `暂停${_pet()}自主照料；手动操作仍然可用` : `让${_pet()}自行安排种植、采收和补给`;
     autoToggle.disabled = busy || !care;
     startCare.disabled = busy || !care;
     startCare.classList.toggle('is-caring', care?.task?.source === 'auto' || care?.queue > 0);
     if (view?.care?.pendingConflict) showConflict(view.care.pendingConflict); else if (!conflictTimer) hideConflict();
     callHer.disabled = busy || !care || care.task?.type === 'visit';
-    stewardshipTitle.textContent = careEnabled ? '玥玥 · 自主照料中' : '玥玥 · 自主照料已暂停';
+    stewardshipTitle.textContent = careEnabled ? `${_pet()} · 自主照料中` : `${_pet()} · 自主照料已暂停`;
     const task = care?.task;
     const workNames = { till: '翻松土壤', plant: '播种', water: '浇水', fertilize: '施肥', harvest: '采收', sell: '出售收成', buySeed: '补充种子', buyCompost: '补充堆肥', visit: '来菜园散步' };
     const taskPlace = Number.isInteger(task?.plotId) ? `第 ${task.plotId + 1} 畦 · ` : '';

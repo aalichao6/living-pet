@@ -620,7 +620,7 @@ class Main(star.Star):
 
     @llm_tool(name="start_my_time")
     async def start_my_time(self, event: AstrMessageEvent) -> str:
-        """安排自主时间，当前 QQ 回复确认送出后才开始。北京时间 08:00–23:00，每次从可用清单选一件，完成后再选下一件或 stop 收工。可以用 bili_browse 试看、bili_continue 接着播到片尾、bili_comments 看评论区和自己历史评论、bili_check_inbox 看 B 站新回复/@/私信并决定是否回复、say_to_owner(text) 主动找主人、write_to_mom(text) 写信，也能选 web_research、workspace_work 或 room_activity 在玥玥的家活动，例如坐窗边、泡茶或冲热可可、拿零食吃、照料菜园、看屋子。resume 用于续暂停事项；「停止逛B站」取消 B 站待办和续播，「停止陪看」只停陪看。主人聊天优先，B站状态只查询。行动日志无法保存时停下来。"""
+        """安排自主时间，当前 QQ 回复确认送出后才开始。北京时间 08:00–23:00，每次从可用清单选一件，完成后再选下一件或 stop 收工。可以用 bili_browse 试看、bili_continue 接着播到片尾、bili_comments 看评论区和自己历史评论、bili_check_inbox 看 B 站新回复/@/私信并决定是否回复、say_to_owner(text) 主动找主人、write_to_mom(text) 写信，也能选 web_research、workspace_work 或 room_activity 在自己的房间里活动，例如坐窗边、泡茶或冲热可可、拿零食吃、照料菜园、看屋子。resume 用于续暂停事项；「停止逛B站」取消 B 站待办和续播，「停止陪看」只停陪看。主人聊天优先，B站状态只查询。行动日志无法保存时停下来。"""
         if self.stopping or not owner_message(event):
             return '这个只在跟爹的私聊里用。'
         _ok_ot, _ot_reason = BUDGET_GUARD.allow_autonomous_start('own_time', now=self.now())

@@ -1,5 +1,5 @@
 import { furnishYue } from './sea-window.js';
-// 玥玥的大平层 —— 表现层几何。
+// living-pet 房间 —— 表现层几何。
 //
 // 这一层只做一件事：把 home-state.js 的状态画出来。
 // 家具位置、站位、门洞尺寸与 src/home-state.js 的 HOME_LAYOUT 对齐（1 单位 = 1 米）。

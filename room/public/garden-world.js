@@ -1,4 +1,4 @@
-// 玥玥的屋后菜园。纯表现层：种植规则和持久化由 garden-state / API 管理。
+// 屋后小菜园。纯表现层：种植规则和持久化由 garden-state / API 管理。
 import * as THREE from './vendor/three.module.js';
 
 export const GARDEN_PLOTS = Object.freeze(Array.from({ length: 8 }, (_, id) => Object.freeze({
@@ -143,7 +143,7 @@ export function createGardenWorld(world, renderer, { quality = 'balanced' } = {}
     P('bevel',M.endgrain,x,2.13,-7.07,.16,.08,.16);
   }
   P('bevel',M.endgrain,6.175,1.82,-7.07,1.98,.45,.09);
-  const title=label('玥玥的小菜园',1.81,.35);title.mesh.position.set(6.175,1.82,-7.12);title.mesh.rotation.y=Math.PI;staticParts.add(title.mesh);
+  const title=label('屋后小菜园',1.81,.35);title.mesh.position.set(6.175,1.82,-7.12);title.mesh.rotation.y=Math.PI;staticParts.add(title.mesh);
   for(const x of [5.3,7.05])for(let i=0;i<5;i++) {
     P('ball',i%2?M.leaf:M.leafLight,x+.06*Math.sin(i*2),.35+i*.3,-7.09,.12,.04,.075,0,i,.2);
   }

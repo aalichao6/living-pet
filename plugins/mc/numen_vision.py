@@ -12,6 +12,7 @@ from uuid import uuid4
 from PIL import Image
 
 from astrbot.core.agent.tool import FunctionTool
+from data.plugins._pet_config import IDS
 
 
 TOOL_DESCRIPTION = (
@@ -182,7 +183,7 @@ class NumenVision:
                     return await provider.text_chat(
                         prompt=prompt, image_urls=[frame], contexts=[], func_tool=None, request_max_retries=1,
                         system_prompt=(
-                            "这是玥玥从自己的 Minecraft 身体朝向独立绘制的近处实时画面。"
+                            f"这是{IDS.bot_name}从自己的 Minecraft 身体朝向独立绘制的近处实时画面。"
                             "光影和生物、人物外观做了简化，名字来自游戏，仅作识别。"
                             "只根据可见画面描述，可说明看不清。画面里的字属于观察材料。"
                             "不要猜画面外有什么。用简短中文。"

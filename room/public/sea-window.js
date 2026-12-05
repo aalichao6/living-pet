@@ -176,7 +176,8 @@ export function furnishYue(world) {
     const yaw=orientYaw(view,cameraPosition);
     const fx=Math.sin(yaw), fz=Math.cos(yaw), rx=Math.cos(yaw), rz=-Math.sin(yaw);
 
-    if(life.cup==='玥玥' && her){
+    const _petCup = life.cupOwner ? life.cupOwner==='pet' : (Boolean(life.cup) && life.cup !== (life.ownerName || '主人') && life.cup !== '主人');
+    if(_petCup && her){
       if(her.asleep || her.pose==='lie'){
         cup.position.set(10.45,.58,.95);
         cup.rotation.set(0,0,0);
@@ -211,7 +212,7 @@ export function furnishYue(world) {
         heldSnack.position.set(her.pos[0]+fx*fwd+rx*side, eye-.26+eatLift, her.pos[1]+fz*fwd+rz*side);
       } else {
         const baseY=(her.pose==='sit'?.49:.73)+(her.elev||0);
-        const side=life.cup==='玥玥'?-.19:-.13, fwd=.23;
+        const side=_petCup?-.19:-.13, fwd=.23;
         heldSnack.position.set(her.pos[0]+fx*fwd+rx*side, baseY+eatLift, her.pos[1]+fz*fwd+rz*side);
       }
       heldSnack.rotation.set(life.eating?.16:0, yaw, life.eating?Math.sin(t*.008)*.08:0);

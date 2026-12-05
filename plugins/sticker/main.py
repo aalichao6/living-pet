@@ -264,7 +264,7 @@ class Main(star.Star):
                 or "/" in fn or "\\" in fn):
             return "只能给表情包的名字，不要带路径。"
         if not any(fn in files for files in index.values()):
-            return "库里没有这张，本鱼不收不认识的文件。"
+            return "库里没有这张，我不收不认识的文件。"
         path = os.path.join(DIR, fn)
         if os.path.dirname(os.path.abspath(path)) != os.path.abspath(DIR):
             return "这个不在表情包库里。"

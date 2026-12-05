@@ -1,3 +1,4 @@
+const _pet = () => globalThis.__PET_NAME__ || '小宠';
 import * as THREE from './vendor/three.module.js';
 import { createGardenWorld, GARDEN_PLOTS } from './garden-world.js';
 import { mountGardenUI } from './garden-ui.js';
@@ -76,13 +77,13 @@ export function createGardenClient({world,renderer,camera,api,onOpen,onClose}) {
       return data;
     } catch {
       connection('安排结果暂未确认，请重新连接后查看。');
-      return {ok:false,message:'连接中断，请重新连接确认玥玥的安排。'};
+      return {ok:false,message:`连接中断，请重新连接确认${_pet()}的安排。`};
     } finally {writeBusy=false;lastPoll=0;}
   }
   function setOpen(value) {
     opened=!!value;ui.setOpen(opened);border.visible=opened;
     const chip=document.getElementById('gardenChip');
-    if(chip){const label=opened?'返回小屋':'进入菜园';chip.textContent=(opened?'🏡 ':'🌱 ')+label;chip.setAttribute('aria-label',label);chip.setAttribute('aria-pressed',String(opened));chip.title=opened?'返回玥玥的小屋':'进入屋后菜园';}
+    if(chip){const label=opened?'返回小屋':'进入菜园';chip.textContent=(opened?'🏡 ':'🌱 ')+label;chip.setAttribute('aria-label',label);chip.setAttribute('aria-pressed',String(opened));chip.title=opened?`返回${_pet()}的小屋`:'进入屋后菜园';}
     if(opened){onOpen();connection(view?'':'正在读取菜园…');refresh(true);}else{connection('');onClose();}
   }
   function handlePointer(e) {

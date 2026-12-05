@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+from data.plugins._pet_config import IDS
 
 
 ACTION_GUIDE = """使用自己的 Numen 身体，遵守当前存档和模组规则。可先 numen_observe，细节查 numen_guide。
@@ -121,7 +122,8 @@ OWNER_FREEPLAY = {"自由活动", "开始自由活动", "继续自由活动", "�
 
 
 def owner_command(query):
-    text = re.sub(r"^(?:小鲸鲸[，,、 ]+|请)", "", query.strip()).rstrip("。！!？?，, ")
+    names = "|".join(re.escape(n) for n in sorted(IDS.wake_names, key=len, reverse=True)) if IDS.wake_names else re.escape(IDS.bot_name)
+    text = re.sub(rf"^(?:(?:{names})[，,、 ]+|请)", "", query.strip()).rstrip("。！!？?，, ")
     if text in OWNER_APPROACH:
         return "approach"
     if text in OWNER_STOP:

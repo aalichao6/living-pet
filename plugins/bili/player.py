@@ -6,17 +6,38 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import time
 from urllib.parse import urlsplit
-import winreg
+try:
+    import winreg
+except ImportError:
+    winreg = None
 
 import aiohttp
 
 from .client import PublicBlocked, PublicUnavailable
 from .owner_contact import positive_id
 
-EDGE = Path(r'./home/ Files (x86)\Microsoft\Edge\Application\msedge.exe')
+
+def _detect_edge() -> Path:
+    candidates = []
+    for env_key in ('ProgramFiles(x86)', 'ProgramFiles', 'LocalAppData'):
+        base = os.environ.get(env_key)
+        if base:
+            candidates.append(Path(base) / 'Microsoft' / 'Edge' / 'Application' / 'msedge.exe')
+    for exe in ('msedge', 'microsoft-edge', 'microsoft-edge-stable', 'chromium', 'google-chrome'):
+        found = shutil.which(exe)
+        if found:
+            candidates.append(Path(found))
+    for p in candidates:
+        if p.is_file():
+            return p
+    return candidates[0] if candidates else Path('msedge')
+
+
+EDGE = _detect_edge()
 WEB = 'https://www.bilibili.com'
 WEB_HOSTS = {'www.bilibili.com', 'api.bilibili.com', 'search.bilibili.com',
              't.bilibili.com', 'space.bilibili.com'}
@@ -59,6 +80,8 @@ def item_url(target):
 
 
 def _edge_policy_ok():
+    if winreg is None:
+        return True
     for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
         try:
             with winreg.OpenKey(hive, r'SOFTWARE\Policies\Microsoft\Edge') as key:
@@ -128,7 +151,8 @@ class Browser:
         await self.close()
 
     async def start(self):
-        if self.root.drive.casefold() != 'f:' or not EDGE.is_file() or not _edge_policy_ok():
+        edge_bin = EDGE if EDGE.is_file() else _detect_edge()
+        if not edge_bin.is_file() or not _edge_policy_ok():
             raise PublicUnavailable('native_browser_unavailable')
         profile, cache, scratch = (self.root / name for name in ('profile', 'disk-cache', 'tmp'))
         for path in (profile, cache, scratch):
@@ -139,14 +163,14 @@ class Browser:
         endpoint.unlink(missing_ok=True)
         environment = {**os.environ, **dict.fromkeys(('TEMP', 'TMP', 'TMPDIR'), str(scratch))}
         self.process = await asyncio.create_subprocess_exec(
-            str(EDGE), '--headless=new', '--mute-audio', '--no-first-run', '--no-default-browser-check',
+            str(edge_bin), '--headless=new', '--mute-audio', '--no-first-run', '--no-default-browser-check',
             '--disable-extensions', '--disable-background-networking', '--disable-component-update',
             '--disable-sync', '--disable-breakpad', '--disable-crash-reporter',
             '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--window-size=1280,850',
             f'--user-data-dir={profile}', f'--disk-cache-dir={cache}', '--disk-cache-size=134217728',
             f'--crash-dumps-dir={scratch}', 'about:blank',
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env=environment, creationflags=subprocess.CREATE_NO_WINDOW,
+            env=environment, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
         until = time.monotonic() + 12
         while not endpoint.is_file() and time.monotonic() < until and self.process.returncode is None:

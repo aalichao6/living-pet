@@ -6,6 +6,7 @@ import time
 from uuid import uuid4
 from aiohttp import web
 from astrbot.api import logger
+from data.plugins._pet_config import IDS
 from . import bridge
 from .resident import model_and_persona
 
@@ -57,7 +58,7 @@ class HouseRoutes:
         self.require(request)
         reply=(result.completion_text or "").strip()[:600]
         if not reply:raise ValueError("没有取得清楚的画面描述。")
-        with self.store.db:self.house.log.append(int(time.time()*1000),"玥玥","看了主人授权的电视画面："+reply,"电视","房间互动")
+        with self.store.db:self.house.log.append(int(time.time()*1000),IDS.bot_name,"看了主人授权的电视画面："+reply,"电视","房间互动")
         return web.json_response({"ok":True,"reply":reply})
     async def ticker(self):
         while True:

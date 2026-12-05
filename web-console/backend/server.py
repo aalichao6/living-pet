@@ -27,7 +27,7 @@ if str(BACKEND_PARENT) not in sys.path:
     sys.path.insert(0, str(BACKEND_PARENT))
 
 from core import config_loader  # noqa: E402
-from backend import services  # noqa: E402
+from backend import bili_auth, services  # noqa: E402
 
 DIST_DIR = Path(__file__).resolve().parents[1] / "dist"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -420,6 +420,51 @@ async def api_media(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(path=target, headers={"Content-Type": ctype or "application/octet-stream"})
 
 
+# --- Bilibili Login & Binding ---
+
+async def api_bili_status(request: web.Request) -> web.Response:
+    verify = request.query.get("verify", "") in ("1", "true", "yes")
+    res = await bili_auth.get_status(verify_online=verify)
+    return web.json_response({"ok": True, **res})
+
+
+async def api_bili_qr_generate(request: web.Request) -> web.Response:
+    res = await bili_auth.generate_qr()
+    return web.json_response(res)
+
+
+async def api_bili_qr_poll(request: web.Request) -> web.Response:
+    key = request.query.get("key", "")
+    res = await bili_auth.poll_qr(key)
+    return web.json_response(res)
+
+
+async def api_bili_cookie_save(request: web.Request) -> web.Response:
+    body = await _json_body(request)
+    res = await bili_auth.save_manual_cookie(
+        raw_cookie=str(body.get("raw_cookie") or ""),
+        fields=body.get("fields") if isinstance(body.get("fields"), dict) else None,
+    )
+    return web.json_response(res)
+
+
+async def api_bili_binding_save(request: web.Request) -> web.Response:
+    body = await _json_body(request)
+    res = await asyncio.to_thread(
+        bili_auth.save_binding,
+        sender_uid=str(body.get("sender_uid") or ""),
+        receiver_uid=str(body.get("receiver_uid") or ""),
+        dm=str(body.get("dm") or "enabled"),
+        mention=str(body.get("mention") or "enabled"),
+    )
+    return web.json_response(res)
+
+
+async def api_bili_logout(request: web.Request) -> web.Response:
+    res = await asyncio.to_thread(bili_auth.logout)
+    return web.json_response(res)
+
+
 # --- 36 Plugins Matrix ---
 
 async def api_plugins_list(request: web.Request) -> web.Response:
@@ -500,6 +545,13 @@ def create_app(*, csrf_token: str | None = None) -> web.Application:
     app.router.add_get("/api/stickers", api_list_stickers)
     app.router.add_post("/api/stickers/upload", api_upload_sticker)
     app.router.add_get("/api/media/{kind}/{subpath:.+}", api_media)
+
+    app.router.add_get("/api/bili/status", api_bili_status)
+    app.router.add_post("/api/bili/qr/generate", api_bili_qr_generate)
+    app.router.add_get("/api/bili/qr/poll", api_bili_qr_poll)
+    app.router.add_post("/api/bili/cookie", api_bili_cookie_save)
+    app.router.add_post("/api/bili/binding", api_bili_binding_save)
+    app.router.add_post("/api/bili/logout", api_bili_logout)
 
     app.router.add_get("/api/plugins", api_plugins_list)
     app.router.add_post("/api/plugins/{name}/toggle", api_plugin_toggle)

@@ -24,10 +24,14 @@ function fmtKVMap(obj) {
 }
 
 export async function renderSettings(root, ctx) {
-  const { settings: s, secrets_present: sec } = await apiGet('/api/settings');
+  const [{ settings: s, secrets_present: sec }, bili] = await Promise.all([
+    apiGet('/api/settings'),
+    apiGet('/api/bili/status').catch(() => ({ has_sessdata: false, has_csrf: false, has_buvid3: false, uid: '', binding: {} })),
+  ]);
   const id = s.identity || {};
   const svc = s.services || {};
   const paint = s.paint || {};
+  const bb = bili.binding || {};
 
   root.innerHTML = `
     <div class="page-head">
@@ -70,9 +74,9 @@ export async function renderSettings(root, ctx) {
       <section class="card">
         <div class="card-title"><span>本地服务与协议端连接</span></div>
         <div class="field">
-          <label>OneBot v11 HTTP 地址（如 NapCat / Lagrange）</label>
+          <label>OneBot v11 HTTP 地址（如 SnowLuma / NapCatQQ / Lagrange.Core）</label>
           <input id="svcOneBot" type="text" class="mono" value="${esc(svc.onebot_http_url)}" />
-          <span class="hint">仓库完全解耦自专有闭源协议端，兼容任意标准 OneBot v11 实现。</span>
+          <span class="hint">仓库作者目前实际在用的是 SnowLuma；本框架通过标准 OneBot v11 协议解耦，兼容 SnowLuma / NapCatQQ / Lagrange.Core 等任意协议端（需单独部署）。</span>
         </div>
         <div class="grid grid-2">
           <div class="field"><label>AstrBot Dashboard URL</label><input id="svcAbUrl" type="text" class="mono" value="${esc(svc.astrbot_dashboard_url)}" /></div>
@@ -120,7 +124,173 @@ export async function renderSettings(root, ctx) {
         <input id="pStyleBase" type="text" value="${esc(paint.style_base)}" />
       </div>
     </section>
+
+    <section class="card" style="margin-top:16px;">
+      <div class="card-title">
+        <span>B 站账号登录与互动绑定（plugins/bili）</span>
+        <span id="biliStatusBadge" class="badge ${bili.has_sessdata ? 'badge-ok' : ''}">
+          ${bili.has_sessdata ? `已保存本机登录态${bili.uid ? ` (UID: ${esc(bili.uid)})` : ''}` : '未登录（仅公开热榜）'}
+        </span>
+      </div>
+      <p class="card-sub">凭据仅保存在本机忽略目录 <code class="mono">runtime/astrbot/data/bili/cookie.json</code>，绝不上传 Git 或回显明文。登录后可使用 B 站搜索、读字幕、首页挑片、实播与收件箱互动。</p>
+
+      <div class="grid grid-2">
+        <div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <button id="btnBiliQr" class="btn btn-primary btn-sm" type="button">生成 B 站扫码登录二维码</button>
+            <button id="btnBiliVerify" class="btn btn-sm" type="button">联网验证当前登录态</button>
+            <button id="btnBiliLogout" class="btn btn-ghost btn-sm" type="button" ${bili.has_cookie_file ? '' : 'disabled'}>退出并清除 Cookie</button>
+          </div>
+          <div id="biliQrWrap" hidden style="padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);text-align:center;">
+            <img id="biliQrImg" alt="B 站登录二维码" style="width:184px;height:184px;background:#fff;padding:6px;border-radius:8px;" />
+            <div id="biliQrStatus" style="margin-top:8px;font-size:13px;color:var(--text-2);">请打开手机 B 站 App 扫一扫</div>
+          </div>
+          <div id="biliVerifyMsg" style="margin-top:8px;font-size:12.5px;color:var(--muted);">
+            状态项：SESSDATA ${bili.has_sessdata ? '✓' : '✗'} · bili_jct ${bili.has_csrf ? '✓' : '✗'} · buvid3 ${bili.has_buvid3 ? '✓' : '✗'}
+          </div>
+        </div>
+
+        <div>
+          <div class="field">
+            <label>备选：直接粘贴浏览器 B 站 Cookie 字符串</label>
+            <textarea id="inBiliCookie" class="mono" style="min-height:74px;font-size:12px;" placeholder="例如：SESSDATA=xxx; bili_jct=xxx; DedeUserID=123456; buvid3=xxx"></textarea>
+            <span class="hint">在浏览器登录 bilibili.com → 按 F12 → 网络(Network) 任选请求复制 Request Header 里的 Cookie 即可。</span>
+          </div>
+          <button id="btnSaveBiliCookie" class="btn btn-sm" type="button">解析并保存 Cookie</button>
+        </div>
+      </div>
+
+      <hr style="border:0;border-top:1px solid var(--border);margin:16px 0;" />
+      <div class="grid grid-4">
+        <div class="field" style="margin:0;">
+          <label>角色 B 站 UID（发件号）</label>
+          <input id="biliSenderUid" type="text" class="mono" placeholder="扫码后自动填充" value="${esc(bb.sender_uid || bili.uid || id.bili_self_uid || '')}" />
+        </div>
+        <div class="field" style="margin:0;">
+          <label>主人 B 站 UID（收件/@ 目标）</label>
+          <input id="biliReceiverUid" type="text" class="mono" placeholder="主人的 B 站纯数字 UID" value="${esc(bb.receiver_uid || id.bili_owner_uid || '')}" />
+        </div>
+        <div class="field" style="margin:0;">
+          <label>私信主人通道 (dm)</label>
+          <select id="biliDmMode">
+            <option value="enabled" ${(bb.dm || 'enabled') === 'enabled' ? 'selected' : ''}>开启 (enabled)</option>
+            <option value="verify" ${bb.dm === 'verify' ? 'selected' : ''}>仅核验 (verify)</option>
+            <option value="off" ${bb.dm === 'off' ? 'selected' : ''}>关闭 (off)</option>
+          </select>
+        </div>
+        <div class="field" style="margin:0;">
+          <label>评论区 @ 主人 (mention)</label>
+          <select id="biliMentionMode">
+            <option value="enabled" ${(bb.mention || 'enabled') === 'enabled' ? 'selected' : ''}>开启 (enabled)</option>
+            <option value="verify" ${bb.mention === 'verify' ? 'selected' : ''}>仅核验 (verify)</option>
+            <option value="off" ${bb.mention === 'off' ? 'selected' : ''}>关闭 (off)</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:10px;display:flex;align-items:center;gap:10px;">
+        <button id="btnSaveBiliBinding" class="btn btn-sm" type="button">生成/保存 B 站互动绑定 (owner-contact.json)</button>
+        <span class="badge ${bb.configured ? 'badge-ok' : ''}">${bb.configured ? 'owner-contact.json 已就绪' : '尚未绑定双方 UID'}</span>
+      </div>
+    </section>
   `;
+
+  let qrPollTimer = null;
+  const stopQrPoll = () => {
+    if (qrPollTimer) { clearInterval(qrPollTimer); qrPollTimer = null; }
+  };
+
+  root.querySelector('#btnBiliQr').addEventListener('click', async () => {
+    stopQrPoll();
+    const wrap = root.querySelector('#biliQrWrap');
+    const img = root.querySelector('#biliQrImg');
+    const st = root.querySelector('#biliQrStatus');
+    try {
+      const res = await apiPost('/api/bili/qr/generate', {});
+      wrap.hidden = false;
+      if (res.qr_image) {
+        img.hidden = false;
+        img.src = res.qr_image;
+      } else {
+        img.hidden = true;
+      }
+      st.textContent = '请打开手机 B 站 App 扫一扫确认登录…';
+      const key = res.qrcode_key;
+      qrPollTimer = setInterval(async () => {
+        if (!root.querySelector('#biliQrStatus')) { stopQrPoll(); return; }
+        try {
+          const p = await apiGet(`/api/bili/qr/poll?key=${encodeURIComponent(key)}`);
+          st.textContent = p.message || p.state;
+          if (p.state === 'confirmed') {
+            stopQrPoll();
+            toast('B 站扫码登录成功！Cookie 已安全保存到本机', 'ok');
+            await renderSettings(root, ctx);
+          } else if (p.state === 'expired' || p.state === 'error') {
+            stopQrPoll();
+          }
+        } catch (err) {
+          stopQrPoll();
+          st.textContent = `轮询中断：${err.message}`;
+        }
+      }, 2200);
+    } catch (err) {
+      toast(err.message, 'danger');
+    }
+  });
+
+  root.querySelector('#btnBiliVerify').addEventListener('click', async () => {
+    const msgEl = root.querySelector('#biliVerifyMsg');
+    msgEl.textContent = '正在向 B 站核验登录态…';
+    try {
+      const st = await apiGet('/api/bili/status?verify=1');
+      if (st.online_verified) {
+        toast(`B 站登录有效：${st.uname || '已登录'} (UID: ${st.uid})`, 'ok');
+        msgEl.textContent = `联网验证通过：${st.uname || '已登录'} (UID: ${st.uid}) · SESSDATA ✓ · bili_jct ${st.has_csrf ? '✓' : '✗'} · buvid3 ${st.has_buvid3 ? '✓' : '✗'}`;
+      } else {
+        toast(st.verify_note || '当前未登录或 Cookie 已过期', 'warn');
+        msgEl.textContent = st.verify_note || '当前未登录或 Cookie 已失效，请扫码或重新粘贴 Cookie';
+      }
+    } catch (err) {
+      toast(err.message, 'danger');
+    }
+  });
+
+  root.querySelector('#btnBiliLogout').addEventListener('click', async () => {
+    stopQrPoll();
+    try {
+      await apiPost('/api/bili/logout', {});
+      toast('已清除本机 B 站登录 Cookie', 'ok');
+      await renderSettings(root, ctx);
+    } catch (err) {
+      toast(err.message, 'danger');
+    }
+  });
+
+  root.querySelector('#btnSaveBiliCookie').addEventListener('click', async () => {
+    const raw = root.querySelector('#inBiliCookie').value.trim();
+    if (!raw) { toast('请先粘贴浏览器 Cookie 字符串', 'warn'); return; }
+    try {
+      const res = await apiPost('/api/bili/cookie', { raw_cookie: raw });
+      toast(res.message || 'Cookie 已保存', 'ok');
+      await renderSettings(root, ctx);
+    } catch (err) {
+      toast(err.message, 'danger');
+    }
+  });
+
+  root.querySelector('#btnSaveBiliBinding').addEventListener('click', async () => {
+    try {
+      await apiPost('/api/bili/binding', {
+        sender_uid: root.querySelector('#biliSenderUid').value.trim(),
+        receiver_uid: root.querySelector('#biliReceiverUid').value.trim(),
+        dm: root.querySelector('#biliDmMode').value,
+        mention: root.querySelector('#biliMentionMode').value,
+      });
+      toast('B 站双方 UID 绑定（owner-contact.json）已自动生成并保存', 'ok');
+      await renderSettings(root, ctx);
+    } catch (err) {
+      toast(err.message, 'danger');
+    }
+  });
 
   root.querySelector('#btnSaveAllSettings').addEventListener('click', async () => {
     const pwdInput = root.querySelector('#svcAbPwd').value.trim();

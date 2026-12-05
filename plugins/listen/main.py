@@ -615,14 +615,14 @@ class Main(star.Star):
             raise RuntimeError('watch stage ended early')
         except Exception as error:
             if isinstance(error, MemoryPressure):
-                self.failure, notice = '可用内存不足。', '电脑内存快不够了，本鱼先停一下。'
+                self.failure, notice = '可用内存不足。', '电脑内存快不够了，先停一下。'
             elif isinstance(error, BacklogPressure):
-                self.failure, notice = '陪看处理跟不上。', '处理跟不上，本鱼先停一下，免得一直说过时的画面。'
+                self.failure, notice = '陪看处理跟不上。', '处理跟不上，先停一下，免得一直说过时的画面。'
             elif isinstance(error, StaleSegment):
-                self.failure, notice = '片段已超过时限。', '这段已经落后了，本鱼先停一下。'
+                self.failure, notice = '片段已超过时限。', '这段已经落后了，先停一下。'
             else:
                 self.failure = '设备、模型或电脑负载导致陪看中断。'
-                notice = '这段没看听完整，本鱼先停了。检查一下播放设备和电脑负载，再叫我一起看。'
+                notice = '这段没看听完整，先停了。检查一下播放设备和电脑负载，再叫我一起看。'
             audit('watch_failure_detected', error=type(error).__name__)
         finally:
             if generation == self.generation:

@@ -1,3 +1,4 @@
+const _pet = () => globalThis.__PET_NAME__ || '小宠';
 const byId=id=>document.getElementById(id);
 let viewId='',unlocked=false,request=null,conversationKey='';
 export const endpoint=path=>'/room'+path;
@@ -13,7 +14,7 @@ export function reflectAccess(value){
   byId('pairForm').hidden=unlocked;
   byId('chatForm').hidden=!unlocked;
   byId('lockRoom').hidden=!unlocked;
-  byId('qqChip').title=unlocked?'房间已解锁，打开和玥玥的私聊':'用本机口令解锁房间';
+  byId('qqChip').title=unlocked?`房间已解锁，打开和${_pet()}的私聊`:'用本机口令解锁房间';
   if(!unlocked){byId('chatLog').replaceChildren();viewId='';conversationKey='';}
 }
 export function needsUnlock(openChat){
@@ -50,7 +51,7 @@ export function wireChat(openChat,refresh,toast,bubble){
       await syncChat();
       const id=uncertain?.text===text&&uncertain.view===viewId?uncertain.id:crypto.randomUUID();
       request={id,text,view:viewId};uncertain=request;byId('chatSend').disabled=true;
-      const line=say('me',text);const waiting=say('her','玥玥正在想…');
+      const line=say('me',text);const waiting=say('her',`${_pet()}正在想…`);
       try{
         const out=await api('chat',request);waiting.textContent=out.assistant;
         bubble(out.assistant.slice(0,100),5000);input.value='';uncertain=null;

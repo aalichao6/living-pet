@@ -104,6 +104,11 @@ class IdentityRegistry:
 
         wakes = ident.get("wake_names") or [self.bot_name, self.bot_nickname]
         self.wake_names: tuple[str, ...] = tuple(dict.fromkeys(str(x) for x in wakes if str(x).strip()))
+        legacy = ident.get("legacy_bot_names") or []
+        self.legacy_bot_names: tuple[str, ...] = tuple(dict.fromkeys(str(x) for x in legacy if str(x).strip()))
+        self.self_labels: frozenset[str] = frozenset(
+            x for x in (self.bot_name, self.bot_nickname, *self.wake_names, *self.legacy_bot_names) if x
+        )
 
         trusted = set(str(x) for x in (ident.get("trusted_private_users") or []) if str(x).strip())
         if self.owner_qq:

@@ -1,8 +1,8 @@
 """silence：群里该不该接话，先判一下。
 
 顺序：
-1. 被 @ / 被引用 / 提到“鲸鲸、小肥鱼、小鲸鲸” → 一定接；
-2. 其余 → 判断这句话是否说给小鲸鲸，无关就 stop_event；
+1. 被 @ / 被引用 / 提到配置的唤醒名（IDS.wake_names） → 一定接；
+2. 其余 → 判断这句话是否说给当前角色（IDS.bot_name），无关就 stop_event；
 3. 另一个闺女说话时交给 botbuddy。
 
 只对群消息生效；私聊一概不碰。
@@ -77,9 +77,10 @@ class Main(star.Star):
             _dbg("出错: %r" % (e,))
 
     async def _ask(self, text: str, event) -> bool:
-        """问一句：这话跟鲸鲸有关吗？返回 True=有关。"""
+        """问一句：这话跟当前角色有关吗？返回 True=有关。"""
+        aliases = "、".join(IDS.wake_names) or IDS.bot_name
         prompt = (
-            "下面是一句群聊消息。判断它是不是在对小鲸鲸说话。"
+            f"下面是一句群聊消息。判断它是不是在对{IDS.bot_name}（唤醒称呼：{aliases}）说话。"
             "只回一个字：1（在对她说）或 0（在跟别人说或没有特定对象）。\n\n"
             f"消息：{text}"
         )

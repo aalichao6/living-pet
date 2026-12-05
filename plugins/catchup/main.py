@@ -119,7 +119,7 @@ def _clear_notice(identity):
 
 def _persona():
     with closing(_read_database(DB)) as con:
-        row = con.execute("select system_prompt from personas where persona_id = ?", ("大肥鱼",)).fetchone()
+        row = con.execute("select system_prompt from personas where persona_id = ?", (IDS.persona_id,)).fetchone()
         return row[0] if row else ""
 
 

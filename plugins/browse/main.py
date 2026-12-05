@@ -86,7 +86,7 @@ class Main(star.Star):
     async def bilibili_hot(
         self, event: AstrMessageEvent, limit: float = 8, page: float = 1
     ) -> str:
-        """从B站热门的一页进入小鲸鲸账号的浏览会话。可挑选、只读材料、实际播放或跳过。
+        """从B站热门的一页进入绑定账号的浏览会话。可挑选、只读材料、实际播放或跳过。
 
         “已安排”表示等这条QQ回复确认送出；热门候选不算读到。查状态、停止或继续原轮用bili_explore。
 
@@ -124,7 +124,7 @@ class Main(star.Star):
     async def bilibili_search(
         self, event: AstrMessageEvent, keyword: str, limit: float = 5, page: float = 1
     ) -> str:
-        """用自己想到的关键词进入小鲸鲸账号的B站搜索。结果可作为挑片候选，只有实际播放后才查B站进度。
+        """用自己想到的关键词进入绑定账号的B站搜索。结果可作为挑片候选，只有实际播放后才查B站进度。
 
         “已安排”表示等这条QQ回复确认送出。读到有依据的材料后可分享或沉默；用bili_explore查状态、停止或续做。
 
@@ -139,7 +139,7 @@ class Main(star.Star):
     async def bilibili_watch(
         self, event: AstrMessageEvent, bvid: str, question: str = "", mode: str = "read", length: str = "sample"
     ) -> str:
-        """安排小鲸鲸打开指定B站视频。默认read查看公开材料，play使用账号后台实际播放并核对B站历史。
+        """安排打开指定B站视频。默认read查看公开材料，play使用账号后台实际播放并核对B站历史。
 
         “已安排”表示等这条QQ回复确认送出。字幕缺失时后台有时会参考少量公开预览图。简介不是看完视频，评论只是观众看法。字段受限时保留已读内容，不反复请求。
         专门看预览画面用 bili_look，明确留言或回复用 bili_comment 或 bili_reply。

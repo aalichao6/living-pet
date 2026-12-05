@@ -2,6 +2,7 @@
 from datetime import date
 import re
 
+from data.plugins._pet_config import IDS
 from .ledger import OWNER, OWNER_MATERIAL, OWNER_SUMMARY, PLAN, SELF, digest, epoch, plain, shorten
 
 VIDEO = re.compile(r"(?:BV[0-9A-Za-z]{10}|ep[0-9]{1,16}|dynamic:[0-9]{1,20})\Z")
@@ -51,12 +52,12 @@ class Capture:
         source_key = (uid,message_id,actor,receipt)
         is_text = bool(plain(text))
         if not is_text and media not in ("图片","语音","视频","文件","表情","转发"): return ""
-        body = ("主人" if uid==self.owner_id else "对方") if actor=="in" else "玥玥"
+        body = ("主人" if uid==self.owner_id else "对方") if actor=="in" else IDS.bot_name
         body += ("说过" if is_text else "发来") + (plain(text) if is_text else media)
         self.ledger.put(source_key,at,"qq",scope,actor,"dialogue",body,stage="received" if actor=="in" else "sent")
         if uid!=self.owner_id:
             about = topic(text)
-            desc = "有一位 QQ 联系人"+("来过私信" if actor=="in" else "收到了玥玥的回复")
+            desc = "有一位 QQ 联系人"+("来过私信" if actor=="in" else f"收到了{IDS.bot_name}的回复")
             self.ledger.put(source_key,at,"contact",OWNER_SUMMARY,"contact","result",desc+("，主题为"+about if about else ""))
         return digest("qq",scope,source_key)
 
@@ -71,7 +72,7 @@ class Capture:
         if not self.ledger.enabled or not self.ledger.live(epoch(at), self.ledger.clock()):
             return False
         return ident in self.ledger.by_id or self.ledger.put(
-            key, at, "qq", scope, "out", "dialogue", "玥玥说过" + plain(message), stage="sent")
+            key, at, "qq", scope, "out", "dialogue", f"{IDS.bot_name}说过" + plain(message), stage="sent")
 
     def own_video(self, activity):
         """Only playback receipts tied to this precise autonomous attempt."""
@@ -97,7 +98,7 @@ class Capture:
     def qq_unknown(self,uid,mid,at,receipt):
         if not str(uid).isdecimal(): return
         scope="private:qq:"+("owner" if uid==self.owner_id else uid)
-        self.ledger.put((uid,mid,receipt),at,"qq",scope,"玥玥","result","QQ 发送结果待确认",stage="uncertain")
+        self.ledger.put((uid,mid,receipt),at,"qq",scope,IDS.bot_name,"result","QQ 发送结果待确认",stage="uncertain")
 
     @staticmethod
     def audience(item):
@@ -110,7 +111,7 @@ class Capture:
               "dm_owner":"B站私信主人","comment_at_owner":"在B站评论中提及主人"}.get(row.get("action"))
         if not kind: return
         result="平台已确认" if status=="sent" and row.get("receipt") else "发送结果待确认" if status in ("uncertain","submitting") else "这次未送达"
-        self.ledger.put((key,status),at,"bili",SELF,"玥玥","result",kind+"，"+result,stage="sent" if result=="平台已确认" else "unconfirmed")
+        self.ledger.put((key,status),at,"bili",SELF,IDS.bot_name,"result",kind+"，"+result,stage="sent" if result=="平台已确认" else "unconfirmed")
 
     def round_result(self,record,activity,at):
         parent,_=action_key(activity)
@@ -123,7 +124,7 @@ class Capture:
         read=len(record.get("reads") or {})
         real=sum(bool(d.get("readable")) for d in (record.get("reads") or {}).values())
         text=f"B站轮次{state}，候选{n}条，取得详情{read}条，有正文{real}条"
-        self.ledger.put((rid,state,n,read,real),at,"bili",SELF,"玥玥","result",text,round_id=parent or rid,stage="round_result")
+        self.ledger.put((rid,state,n,read,real),at,"bili",SELF,IDS.bot_name,"result",text,round_id=parent or rid,stage="round_result")
 
     def interaction(self,record,activity,tool,target,status,receipt,at):
         labels={"like":"点赞","favorite":"收藏","coin":"投币","toview":"稍后再看","follow":"关注","danmaku":"发弹幕",
@@ -135,7 +136,7 @@ class Capture:
         target=target if VIDEO.fullmatch(target or "") else ""
         parent,_=action_key(activity)
         rid=record["id"]
-        self.ledger.put((rid,tool,target,status,digest(receipt)),at,"bili",SELF,"玥玥","result",
+        self.ledger.put((rid,tool,target,status,digest(receipt)),at,"bili",SELF,IDS.bot_name,"result",
                         labels[tool]+" "+target+" "+outcome,round_id=parent or rid,tool=tool,target=target,stage="confirmed" if confirmed else "uncertain")
 
     def progress(self,record,activity,play,at,attempt):
@@ -152,7 +153,7 @@ class Capture:
             text = "回复后开始自主时间" if reason=="reply" else "心跳开始自主时间"
         else:
             text = "自主时间收工，"+STOPS.get(reason,"本轮结束")
-        self.ledger.put((r,phase),at,"own",SELF,"玥玥","result",text,round_id=r,tool="own_time",stage=phase)
+        self.ledger.put((r,phase),at,"own",SELF,IDS.bot_name,"result",text,round_id=r,tool="own_time",stage=phase)
 
     def own(self, activity, choice, at, stage, delegated=False):
         if not choice or choice.tool not in self.labels or stage not in OUTCOMES: return
@@ -170,7 +171,7 @@ class Capture:
         if choice.tool=="drawer":
             label = {"list":"翻抽屉目录","read":"读抽屉笔记","write":"写抽屉笔记","append":"补记抽屉笔记"}.get(choice.args.get("action"),label)
         if delegated: label = "主人托办的"+label
-        self.ledger.put((item,stage),at,"own",SELF,"玥玥","action",OUTCOMES[stage]+label+(" "+target if target else ""),
+        self.ledger.put((item,stage),at,"own",SELF,IDS.bot_name,"action",OUTCOMES[stage]+label+(" "+target if target else ""),
                         round_id=r,item=item,tool=choice.tool,target=target,stage=stage)
 
     def painting(self, entry, at, activity=None):
@@ -211,7 +212,7 @@ class Capture:
             fields["parent"] = parent
         self_body = f"画了《{title}》" + ("（已发给爹）" if shared else "（收进画册）") + (f"：{review}" if review else "")
         self.ledger.put(
-            (*key_base, "self"), at, "paint", SELF, "玥玥", "action", self_body,
+            (*key_base, "self"), at, "paint", SELF, IDS.bot_name, "action", self_body,
             round_id=rid, item=item_id, tool="paint_picture", target=title,
             stage="shared" if shared else "saved", fields=fields,
         )
@@ -220,9 +221,9 @@ class Capture:
                 audience_tag if re.fullmatch(r"private:qq:\d+", audience_tag) else ""
             )
             if dm_scope:
-                dm_body = f"玥玥发了自己画的《{title}》" + (f"，附言：{caption}" if caption else "") + (f"（实际画面：{review}）" if review else "")
+                dm_body = f"{IDS.bot_name}发了自己画的《{title}》" + (f"，附言：{caption}" if caption else "") + (f"（实际画面：{review}）" if review else "")
                 self.ledger.put(
-                    (*key_base, dm_scope), at, "paint", dm_scope, "玥玥", "dialogue", dm_body,
+                    (*key_base, dm_scope), at, "paint", dm_scope, IDS.bot_name, "dialogue", dm_body,
                     round_id=rid, item=digest("paint_dm", *key_base, dm_scope),
                     tool="paint_picture", target=title, stage="sent", fields=fields,
                 )
@@ -256,19 +257,19 @@ class Capture:
         body = f"收了素材《{title}》" + (f"：{summary}" if summary else "")
         if re.fullmatch(r"private:qq:\d+", audience_tag):
             self.ledger.put(
-                (*key_base, audience_tag), at, "paint", audience_tag, "玥玥", "action", body,
+                (*key_base, audience_tag), at, "paint", audience_tag, IDS.bot_name, "action", body,
                 round_id=rid, item=item_id, tool="save_material", target=title,
                 stage="saved", fields=fields,
             )
             return item_id
         self.ledger.put(
-            (*key_base, SELF), at, "paint", SELF, "玥玥", "action", body,
+            (*key_base, SELF), at, "paint", SELF, IDS.bot_name, "action", body,
             round_id=rid, item=item_id, tool="save_material", target=title,
             stage="saved", fields=fields,
         )
         if audience_tag in (OWNER, "private:qq:owner"):
             self.ledger.put(
-                (*key_base, "private:qq:owner"), at, "paint", "private:qq:owner", "玥玥", "action", body,
+                (*key_base, "private:qq:owner"), at, "paint", "private:qq:owner", IDS.bot_name, "action", body,
                 round_id=rid, item=item_id,
                 tool="save_material", target=title, stage="saved", fields=fields,
             )
@@ -309,7 +310,7 @@ class Capture:
         else:
             body=labels.get(stage)
             if not body: return
-        self.ledger.put(key,at,"bili",SELF,"玥玥","action",target+" "+body,
+        self.ledger.put(key,at,"bili",SELF,IDS.bot_name,"action",target+" "+body,
                         round_id=r,item=item,tool="browse",target=target,stage=stage,fields=fields)
 
     def read(self, record,activity,target,doc,at):
@@ -352,7 +353,7 @@ class Capture:
         note = "收到来信" if status=="received" else "回复已送达" if confirmed else "回复未确认"
         body = item.preview if status=="received" else text if confirmed else ""
         key=(item.key,status,digest(text)) if (confirmed and text) else (item.key,status)
-        self.ledger.put(key,at,"bili",scope,"对方" if status=="received" else "玥玥","dialogue",
+        self.ledger.put(key,at,"bili",scope,"对方" if status=="received" else IDS.bot_name,"dialogue",
                         note+("："+plain(body) if body else ""),stage=status)
         name = item.name if re.fullmatch(r"[\u3400-\u9fffA-Za-z][\u3400-\u9fffA-Za-z0-9 _·-]{0,15}",item.name or "") else ""
         about=topic(item.preview) if status=="received" else ""

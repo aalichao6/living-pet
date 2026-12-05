@@ -1,3 +1,4 @@
+const _petName = () => (typeof process !== 'undefined' && process.env?.LIVING_PET_BOT_NAME?.trim()) || '小宠';
 // Shared by the production bridge and local preview. A job is proposed first,
 // walked to second, worked on third, then committed with its receipt in ONE
 // garden save. The home save is only a presentation/behavior checkpoint.
@@ -171,12 +172,12 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
       const dwell=h.dwell?.target?.gardenJobId===job.id;
       if(route){job.phase='walking';g.care.status=`正在走去${labels[job.action.type]}`;}
       else if(dwell){
-        job.phase='working';job.workUntil=h.dwell.until;g.care.status=`玥玥正在${labels[job.action.type]}`;
+        job.phase='working';job.workUntil=h.dwell.until;g.care.status=`${_petName()}正在${labels[job.action.type]}`;
         if(now>=h.dwell.until){
           const valid=validForJob(g,job,now);
           const result=valid.ok?(job.action.type==='visit'?{ok:true,state:g,message:'到了菜园门口，看看菜畦的长势'}:applyGardenAction(g,job.action,now)):valid;
           if(result.state)g=result.state;
-          finish(g,job,result.ok,`玥玥：${result.message}`,now);
+          finish(g,job,result.ok,`${_petName()}：${result.message}`,now);
           // Persist receipt BEFORE clearing home dwell: replay cannot spend/reward twice.
           storage.saveGarden(gardenFile,g);gardenCommit=true;
           h=endGardenWork(h,job,now,g.care.status,result.ok);homeTransition=true;
@@ -203,7 +204,7 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
             g.care.task=next;next.startedAt=now;next.phase='walking';
             h=beginGardenWork(h,next,now);g.care.status=`出发去${labels[next.action.type]}`;homeTransition=true;
           }
-        }else{g.care.status=g.care.autoEnabled?'菜园照料好了，等作物慢慢长大':'自主照料已暂停，你仍可请玥玥完成指定操作';g.care.nextPlanAt=now+15_000;}
+        }else{g.care.status=g.care.autoEnabled?'菜园照料好了，等作物慢慢长大':`自主照料已暂停，你仍可请${_petName()}完成指定操作`;g.care.nextPlanAt=now+15_000;}
       }
     }
     if(!gardenCommit && (careDirty || JSON.stringify(g.care)!==beforeCare))storage.saveGarden(gardenFile,g);
@@ -260,7 +261,7 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
         const job=g.care.task,h=endGardenWork(storage.loadHomeState(homeFile,now),job,now,'自主照料已暂停');
         finish(g,job,false,'自主照料已暂停',now,'cancelled');storage.saveHomeState(homeFile,h,now);
       }
-      const message=input.enabled?'玥玥会自己安排照料菜园':'已暂停自主照料';g.care.status=message;
+      const message=input.enabled?`${_petName()}会自己安排照料菜园`:'已暂停自主照料';g.care.status=message;
       if(requestId)g.care.receipts.push({requestId,jobId:'',fingerprint,status:'completed',message,at:now});
       g.care=normalizeGardenCare(g.care);storage.saveGarden(gardenFile,g);
       const result=tick(now);return {ok:true,accepted:false,status:'completed',requestId,message,garden:result.garden,home:homeView(result.state,now,result.env)};
@@ -269,7 +270,7 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
     const valid=type==='visit'?{ok:true}:applyGardenAction(g,action,now);
     if(!valid.ok)return {ok:false,message:valid.message};
     const job=createJob(g,action,'requested',now,requestId);g.care.queue.push(job);g.care.nextPlanAt=0;
-    const message=`已记下${labels[type]}，玥玥会走到现场完成；完成后才会结算`;
+    const message=`已记下${labels[type]}，${_petName()}会走到现场完成；完成后才会结算`;
     if(requestId)g.care.receipts.push({requestId,jobId:job.id,fingerprint,status:'queued',message,at:now});
     g.care=normalizeGardenCare(g.care);storage.saveGarden(gardenFile,g);
     const result=tick(now);return {ok:true,accepted:true,status:'queued',requestId,message,garden:result.garden,home:homeView(result.state,now,result.env)};

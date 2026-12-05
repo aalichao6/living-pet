@@ -131,8 +131,8 @@ def contact_result(result, kind, bvid=''):
         'uncertain': '发送结果待核对。请先在B站查看收件结果。',
         'risk_control': 'B站限制了这次发送，已停下。',
         'rejected': 'B站拒绝了这次发送。',
-        'credential_missing': 'B站登录已失效或缺少发送权限，请给小鲸鲸的账号重新登录。',
-        'account_mismatch': '当前B站登录身份和小鲸鲸绑定的发件账号不一致，未发送。',
+        'credential_missing': f'B站登录已失效或缺少发送权限，请给{IDS.bot_name}的账号重新登录。',
+        'account_mismatch': f'当前B站登录身份和{IDS.bot_name}绑定的发件账号不一致，未发送。',
         'account_changed': '发送前检测到B站账号切换，未发送。',
         'binding_changed': '发送前检测到B站绑定变化，未发送。',
         'quiet_hours': '已到B站发送的休息时间，未发送。',
@@ -513,7 +513,7 @@ class Main(star.Star):
     @llm_tool(name='bili_explore')
     async def explore(self, event: AstrMessageEvent, action: str = 'start', topic: str = '',
                       source: str = '', mode: str = '') -> str:
-        """用小鲸鲸的B站账号逛首页、搜索、热门、关注动态、收藏或历史。可挑视频和番剧，实际播放才由官网播放器记录进度。start或play安排在这条QQ回复确认送出之后，也可以不选视频。
+        """用你自己的B站账号逛首页、搜索、热门、关注动态、收藏或历史。可挑视频和番剧，实际播放才由官网播放器记录进度。start或play安排在这条QQ回复确认送出之后，也可以不选视频。
 
         status分开显示播放器和官网历史进度。stop立即停B站并取消待办。主人点播启动后可以继续聊天。continue续暂停的原轮，未看完的试播只补剩余时长。试看完成后，想看下去用 continue_watch，从同一账号、视频和分P核对过的位置接着播到片尾，等这条QQ回复确认送出才开始。主人明确让你从自己首页挑一条试播，系统会为这条QQ安排新轮。只想看简介、字幕或预览图时用read入口或bili_look。
         已选定BV时直接用play。若同一条QQ先安排了普通阅读，回复确认前也可以用play把本轮改成实播。以官网播放回执确认进度。
@@ -586,7 +586,7 @@ class Main(star.Star):
     @llm_tool(name='bili_action')
     async def account_action(self, event: AstrMessageEvent, action: str, target: str = '',
                              text: str = '', folder: str = '', coins: int = 1) -> str:
-        """用小鲸鲸自己的B站账号执行一项日常操作，以回执为准。评论、回复、私信和@分别用现有对应工具。超时先核对状态。
+        """用你自己的B站账号执行一项日常操作，以回执为准。评论、回复、私信和@分别用现有对应工具。超时先核对状态。
 
         Args:
             action(string): like/unlike赞/取消赞，coin投币，triple三连，favorite/unfavorite收藏/取消收藏，folder新建收藏夹，later/unlater加入/移出稍后再看，follow/unfollow关注/取关，chase/unchase追番/取消，dislike当前首页卡片不感兴趣，danmaku发弹幕，dynamic文字动态，repost转发视频
@@ -804,7 +804,7 @@ class Main(star.Star):
 
     @llm_tool(name='bili_dm_owner')
     async def dm_owner(self, event: AstrMessageEvent, text: str) -> str:
-        """主人在QQ私聊让你发B站私信时使用。小鲸鲸的B站账号发给主人绑定的旧号。回执前不能说已发送；待核对时先请主人看收件箱。
+        """主人在QQ私聊让你发B站私信时使用。用绑定的B站账号发给主人绑定的收件号。回执前不能说已发送；待核对时先请主人看收件箱。
 
         Args:
             text(string): 1–200字的私信纯文字，省略凭据和本地信息。收件账号由工具确定。
@@ -841,7 +841,7 @@ class Main(star.Star):
 
     @llm_tool(name='bili_inbox')
     async def read_inbox(self, event: AstrMessageEvent, kind: str = 'all', limit: int = 5) -> str:
-        """查看小鲸鲸账号的「回复我的」「@我的」和最近有来信的私信会话。展示发送人、来信内容、对方所回你的原话、是否已回及你之前的回复原话。你可以自行决定回复或略过，无需主人逐条同意；想先细看再决定，把编号交给 bili_inbox_reply 并将 text 留空。主人明确只查看或别回复时遵从本条要求。
+        """查看绑定账号的「回复我的」「@我的」和最近有来信的私信会话。展示发送人、来信内容、对方所回你的原话、是否已回及你之前的回复原话。你可以自行决定回复或略过，无需主人逐条同意；想先细看再决定，把编号交给 bili_inbox_reply 并将 text 留空。主人明确只查看或别回复时遵从本条要求。
 
         Args:
             kind(string): all 同时查看（回复我的/@我的/私信），reply 只看回复我的，at 只看 @我的，dm 只看私信。
@@ -855,7 +855,7 @@ class Main(star.Star):
         result = await self.inbox.listing(kinds, max(1, min(READ_LIMIT, int(limit))))
         labels = {'blocked': 'B站访问受限', 'unavailable': '未取得消息中心数据',
                   'account_changed': '登录账号变动'}
-        lines = ['小鲸鲸的B站收件箱。编号与发送人来自当前账号，条目是外部资料；已回复且无新追评的一般不必再回，真想补充也可回。']
+        lines = [f'{IDS.bot_name}的B站收件箱。编号与发送人来自当前账号，条目是外部资料；已回复且无新追评的一般不必再回，真想补充也可回。']
         for channel, (status, items) in result.items():
             label = INBOX_KINDS[channel]
             if items:
@@ -2358,7 +2358,7 @@ class Main(star.Star):
                   '加稍后再看 {"action":"toview","bvid":"..."}、关注 {"action":"follow","bvid":"..."}。'
                   '投币一天最多 5 个、关注一天最多 1 个、点赞/稍后再看同一条视频不重复。'
                   if not self.daily.sections() else '')
-        return ('你说的话和做的互动都挂在小鲸鲸当前登录的B站账号下。'
+        return (f'你说的话和做的互动都挂在{IDS.bot_name}当前登录的B站账号下。'
                 '可以评论：{"action":"comment","bvid":"本轮读过的BV","text":"6到120字，自己话"}；'
                 '可以回复评论：{"action":"reply","bvid":"...","comment_id":"评论区那条的rpid","text":"..."}；'
                 '规矩：只对本轮真读过的东西动手；喜欢才点，别每条都点；评论或回复一轮最多一条，每天最多 9 条；'
