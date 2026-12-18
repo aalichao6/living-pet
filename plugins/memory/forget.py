@@ -24,6 +24,9 @@ import sys
 import time
 
 DIR = str(PATHS.astrbot_data / "memory")
+if DIR not in sys.path:
+    sys.path.insert(0, DIR)
+from _memory_io import append_jsonl_durable, atomic_write_jsonl, memory_lock
 FILE = os.path.join(DIR, "memories.jsonl")
 GONE = os.path.join(DIR, "forgotten.jsonl")
 HIST = os.path.join(DIR, "history.jsonl")
@@ -185,23 +188,18 @@ def run(apply: bool) -> int:
 
     if apply and archive:
         stamp = time.strftime("%Y%m%d-%H%M")
-        # 并发保护：读完到写之前，文件被动过就放弃这一轮
-        try:
-            now_mtime = os.path.getmtime(FILE)
-        except Exception:
-            now_mtime = 0
-        if now_mtime != _READ_MTIME:
-            log("文件在读取后被改动过（可能她正在记新事），这轮放弃，下次再来。")
-            return 0
-        shutil.copy2(FILE, "%s.bak-%s" % (FILE, stamp))
-        with io.open(GONE, "a", encoding="utf-8") as f:
-            for it in archive:
-                f.write(json.dumps(it, ensure_ascii=False) + "\n")
-        with io.open(FILE, "w", encoding="utf-8") as f:
-            for it in keep:
-                f.write(json.dumps(it, ensure_ascii=False) + "\n")
-            for line in bad_lines:      # 坏行原样保留，不静默丢弃
-                f.write(line + "\n")
+        with memory_lock(FILE):
+            # 并发保护：锁内复核 mtime，若读完到拿锁之间文件被动过则放弃本轮
+            try:
+                now_mtime = os.path.getmtime(FILE)
+            except Exception:
+                now_mtime = 0
+            if now_mtime != _READ_MTIME:
+                log("文件在读取后被改动过（可能她正在记新事），这轮放弃，下次再来。")
+                return 0
+            shutil.copy2(FILE, "%s.bak-%s" % (FILE, stamp))
+            append_jsonl_durable(GONE, archive)
+            atomic_write_jsonl(FILE, keep, extra_lines=bad_lines)
         log("已归档 %d 条到 %s（原文件备份 .bak-%s）" % (len(archive), GONE, stamp))
     elif apply:
         log("没有要归档的，文件没动。")
@@ -212,30 +210,28 @@ def run(apply: bool) -> int:
     # ---- 史库（history.jsonl）同规则跑一遍 ----
     try:
         if os.path.isfile(HIST):
-            rows2, bad2 = [json.loads(l) for l in io.open(HIST, encoding="utf-8") if l.strip()], []
-            keep2, arch2 = [], []
-            for it in rows2:
-                gone, why, _c = decide(it, now)
-                if gone:
-                    it = dict(it)
-                    it["archived_at"] = now.strftime("%Y-%m-%d %H:%M")
-                    it["archive_reason"] = "史库：" + why
-                    arch2.append(it)
-                else:
-                    keep2.append(it)
-            log("史库：共 %d 条 | 保留 %d | 归档 %d" % (len(rows2), len(keep2), len(arch2)))
-            for it in arch2:
-                log("  史库归档 [%s] %s ← %s" % (_ts(it)[:10], (it.get("text") or "")[:30], it.get("archive_reason")))
-            if apply and arch2:
-                stamp = time.strftime("%Y%m%d-%H%M")
-                shutil.copy2(HIST, "%s.bak-%s" % (HIST, stamp))
-                with io.open(HIST_OLD, "a", encoding="utf-8") as f:
-                    for it in arch2:
-                        f.write(json.dumps(it, ensure_ascii=False) + "\n")
-                with io.open(HIST, "w", encoding="utf-8") as f:
-                    for it in keep2:
-                        f.write(json.dumps(it, ensure_ascii=False) + "\n")
-                log("史库已归档 %d 条到 %s" % (len(arch2), HIST_OLD))
+            with memory_lock(HIST):
+                with io.open(HIST, encoding="utf-8") as hf:
+                    rows2 = [json.loads(l) for l in hf if l.strip()]
+                keep2, arch2 = [], []
+                for it in rows2:
+                    gone, why, _c = decide(it, now)
+                    if gone:
+                        it = dict(it)
+                        it["archived_at"] = now.strftime("%Y-%m-%d %H:%M")
+                        it["archive_reason"] = "史库：" + why
+                        arch2.append(it)
+                    else:
+                        keep2.append(it)
+                log("史库：共 %d 条 | 保留 %d | 归档 %d" % (len(rows2), len(keep2), len(arch2)))
+                for it in arch2:
+                    log("  史库归档 [%s] %s ← %s" % (_ts(it)[:10], (it.get("text") or "")[:30], it.get("archive_reason")))
+                if apply and arch2:
+                    stamp = time.strftime("%Y%m%d-%H%M")
+                    shutil.copy2(HIST, "%s.bak-%s" % (HIST, stamp))
+                    append_jsonl_durable(HIST_OLD, arch2)
+                    atomic_write_jsonl(HIST, keep2)
+                    log("史库已归档 %d 条到 %s" % (len(arch2), HIST_OLD))
     except Exception as e:
         log("史库处理失败：%s" % e)
 

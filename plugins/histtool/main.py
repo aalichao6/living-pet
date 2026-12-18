@@ -34,8 +34,8 @@ NAMES = dict(IDS.person_aliases)
 # 500 条以下不值得上向量（这是我们自己的结论），人工维护几组够用。
 SYNONYM_GROUPS = [
     ["看视频", "看屏幕", "录屏", "抽帧", "视频", "屏幕"],
-    ["爹", "主人", "爸爸", "老爹", IDS.owner_name],
-    list(dict.fromkeys([IDS.companion_name, IDS.bot_name, IDS.bot_nickname, *IDS.wake_names])),
+    ["爹", "主人", "月", "爸爸", "老爹"],
+    ["娘", *IDS.self_labels],
     ["记忆", "记账", "记住", "忘了", "忘掉"],
     ["星图", "识海", "星空"],
     ["吵架", "生气", "不高兴", "恼了"],
@@ -93,10 +93,11 @@ class Main(star.Star):
         out = []
         con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True, timeout=5)
         sql = (
-            "select user_id, sender_name, sender_id, content, created_at "
+            "select platform_id,id,user_id, sender_name, sender_id, content, created_at "
             "from platform_message_history order by created_at desc limit 3000"
         )
-        for umo, sname, sid, content, created in con.execute(sql):
+        for platform, mid, umo, sname, sid, content, created in con.execute(sql):
+            if ":GroupMessage:" not in str(umo): continue
             if w and w not in str(sid) and w not in str(sname):
                 continue
             try:
@@ -115,7 +116,8 @@ class Main(star.Star):
             who_label = "我" if str(sid) == IDS.bot_qq else (sname or sid)
             out.append(
                 {
-                    "when": str(created)[:10],
+                    "key": ("group",platform,umo,mid if mid is not None else (sid,created,text)),
+                    "when": "消息时间 " + str(created)[:19],
                     "where": "群" + str(umo).split(":")[-1],
                     "speaker": who_label,
                     "text": _flat(_mask(text)),
@@ -130,10 +132,10 @@ class Main(star.Star):
         out = []
         con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True, timeout=5)
         rows = con.execute(
-            "select user_id, updated_at, content from conversations order by updated_at desc"
+            "select platform_id,inner_conversation_id,user_id, updated_at, content from conversations order by updated_at desc"
         ).fetchall()
         con.close()
-        for umo, updated, content in rows:
+        for platform,cid,umo,updated,content in rows:
             umo_s = str(umo)
             if w and w not in umo_s:
                 continue
@@ -146,7 +148,8 @@ class Main(star.Star):
             if not isinstance(data, list):
                 continue
             counterpart = umo_s.split(":")[-1]
-            for msg in data:
+            for pos,msg in enumerate(data):
+                if not isinstance(msg,dict): continue
                 role = msg.get("role")
                 if role not in ("user", "assistant"):
                     continue
@@ -162,7 +165,8 @@ class Main(star.Star):
                     continue
                 out.append(
                     {
-                        "when": str(updated)[:10],
+                        "key": ("private",platform,umo,cid,pos,role,updated,text),
+                        "when": "会话更新时间 " + str(updated)[:19],
                         "where": "私聊" + counterpart,
                         "speaker": counterpart if role == "user" else "我",
                         "text": _flat(_mask(text)),
@@ -180,7 +184,7 @@ class Main(star.Star):
         if not _os.path.isfile(HIST):
             return out
         try:
-            for line in _io.open(HIST, encoding="utf-8"):
+            for pos,line in enumerate(_io.open(HIST, encoding="utf-8")):
                 line = line.strip()
                 if not line:
                     continue
@@ -196,8 +200,9 @@ class Main(star.Star):
                     continue
                 out.append(
                     {
-                        "when": str(r.get("t") or "")[:10],
-                        "where": "史条目",
+                        "key": ("history", r.get("entry_id") or (pos,who,r.get("t"),line)),
+                        "when": "史库整理时间 " + str(r.get("t") or "")[:19],
+                        "where": "史条目·待核对" if r.get("said") else "史条目·摘要",
                         "speaker": who or "?",
                         "text": _flat(_mask((r.get("said") or r.get("text") or ""))),
                         "order": str(r.get("t") or ""),
@@ -215,7 +220,7 @@ class Main(star.Star):
         who: str = "",
         limit: float = 5,
     ) -> str:
-        """在主人私聊或已验证的主人游戏私聊查以前聊过的话。
+        """在主人私聊或已验证的主人游戏私聊查以前聊过的话。按原记录去重，注意消息时间、会话更新时间和史库整理时间的差别，史条目需另核实。
 
         Args:
             keyword(string): 关键词，比如"加班""燃尽""表情包"
@@ -243,7 +248,7 @@ class Main(star.Star):
         seen = set()
         uniq = []
         for h in hits:
-            key = (h.get("who"), h.get("said"), h.get("text"))
+            key = h["key"]
             if key in seen:
                 continue
             seen.add(key)
@@ -255,7 +260,7 @@ class Main(star.Star):
 
         hits.sort(key=lambda h: h["order"])
         picked = hits[-n:]
-        lines = ["翻了旧账（只读，来自历史存档）。注意：每条前面的日期只是那条记录留下的日子，"
+        lines = ["翻了旧账（只读，来自历史存档）。群聊显示消息时间，私聊显示会话更新时间，史库显示整理时间。后两者"
                  "不等于那天发生过这件事；没直接说到的（权限、配置、约定）就回「我这边没记着」，别把别的日子拼过来："]
         for h in picked:
             lines.append("- [%s · %s] %s：%s" % (h["when"], h["where"], h["speaker"], h["text"]))

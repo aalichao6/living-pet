@@ -141,8 +141,12 @@ class Main(star.Star):
         uid=ident[0]
         audience=OWNER if uid==OWNER_ID else "private:qq:"+uid
         def for_provider(provider):
-            return bus.wire(provider,audience,event.get_extra("listen_transcript") or event.message_str,
+            opts = bus.wire(provider,audience,event.get_extra("listen_transcript") or event.message_str,
                             lambda: identity(event)==ident,event.get_extra("short_event_id") or "")
+            view = opts.get("transient_view") if isinstance(opts, dict) else None
+            if view is not None and uid == OWNER_ID:
+                view.dedup_since_getter = lambda: event.get_extra("own_timeline_since")
+            return opts
         req._transient_wire_options=for_provider
 
     async def terminate(self):

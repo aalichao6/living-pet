@@ -1,4 +1,4 @@
-"""yueyue_paint: 角色的水彩画笔、画册与素材库插件。
+"""yueyue_paint: 角色画笔、画册与素材库插件。
 
 让她用自己的中文口语起意画画、收存和翻看参考素材、把素材喂给画笔写生/图生图，
 所有成品画与素材图都经免费 VLM 看图复盘并完整留底，彻底防失忆且严守 audience 隔离。
@@ -35,7 +35,9 @@ from .engine import (
     append_material_entry,
     describe_material_with_vlm,
     download_public_image,
+    find_album_entries_by_title,
     find_local_image_in_roots,
+    format_recent_album_catalog,
     generate_image_with_fallback,
     generate_image_with_reference,
     load_config,
@@ -153,6 +155,14 @@ class Main(star.Star):
                 self._latest_chat_images[uid] = (found[0], found[1], time.time())
         except Exception:
             pass
+
+    def recent_album_catalog(self, limit: int = 24) -> str | None:
+        """供自主时间低频上下文读取：紧凑列出画册近期画作标题（只读、异常隔离）。"""
+        try:
+            cfg = load_config()
+            return format_recent_album_catalog(cfg, limit=limit)
+        except Exception:
+            return None
 
     async def _load_chat_latest_bytes(self, event: AstrMessageEvent) -> tuple[bytes, str] | None:
         """Load bytes of the latest image sent in this private chat."""
@@ -474,6 +484,11 @@ class Main(star.Star):
                 entry["reference_title"] = ref_title
                 entry["reference_path"] = str(ref_info["path"]) if ref_info["source_kind"] != "qq_chat" else "chat_latest"
                 entry["reference_mode_used"] = ref_mode_used
+            prior_same: list[dict[str, Any]] = []
+            try:
+                prior_same = await asyncio.to_thread(find_album_entries_by_title, cfg, clean_title)
+            except Exception as exc:
+                logger.warning("yueyue_paint: failed to check prior titles (%s)", type(exc).__name__)
             try:
                 await asyncio.to_thread(append_album_entry, cfg, entry)
             except Exception as exc:
@@ -493,12 +508,26 @@ class Main(star.Star):
                 f"【参考素材】《{ref_title}》（模式：{'直喂图生图' if ref_mode_used == 'edit' else '看图写生'}）\n"
                 if ref_info else ""
             )
+            dup_line = ""
+            if prior_same:
+                prior_dates: list[str] = []
+                for r in reversed(prior_same[-3:]):
+                    ts = str(r.get("timestamp") or "")
+                    dt_tag = ts[5:16].replace("T", " ") if len(ts) >= 16 and ts[4] == "-" else ts[:16]
+                    if dt_tag:
+                        prior_dates.append(dt_tag)
+                date_hint = f"（{'、'.join(prior_dates)}）" if prior_dates else ""
+                dup_line = (
+                    f"【同名提醒】画册里之前已有 {len(prior_same)} 张同名画作{date_hint}，"
+                    f"这张是新画的一张，都各自收在画册里；如果想对比或区分可以随时翻画册。\n"
+                )
             return (
                 f"画好了：《{clean_title}》（{share_note}）\n"
                 f"【画册路径】{saved_path}\n"
                 f"{ref_line}"
                 f"【创作初衷】{clean_reason or '想画就画了'}｜原本想画：{clean_scene}\n"
                 f"【自己看一眼的实际画面】{actual_review}\n"
+                f"{dup_line}"
                 f"（上面是你亲眼看过的成图样子，跟爹聊这张画或写日记时按实际画面说，拿不准的细节就老实说不确定。）"
             )
 

@@ -1,10 +1,8 @@
-// 屋后小菜园。纯表现层：种植规则和持久化由 garden-state / API 管理。
+// 屋后菜园。纯表现层：种植规则和持久化由 garden-state / API 管理。
 import * as THREE from './vendor/three.module.js';
 
-export const GARDEN_PLOTS = Object.freeze(Array.from({ length: 8 }, (_, id) => Object.freeze({
-  id, x: [2, 4.7, 7.4, 10.1][id % 4], z: id < 4 ? -2.2 : -5,
-  width: 2.05, depth: 1.65
-})));
+import {yard,plots as GARDEN_PLOTS} from './home-layout.js';
+export {GARDEN_PLOTS};
 
 const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -102,13 +100,19 @@ export function createGardenWorld(world, renderer, { quality = 'balanced' } = {}
   for(const x of [.72,3.35,6.05,8.75,11.42])P('bevel',M.gravel,x,.018,-3.4,.48,.022,5.8);
   for(let i=0;i<20;i++)P('bevel',i%3?M.stone:M.stone2,.73+i*.62,.035,-3.6,.56,.035,.57,0,(i%3-1)*.028,0);
   for(const x of [3.35,6.05,8.75,11.42])for(let j=0;j<8;j++)P('bevel',j%3?M.stone:M.stone2,x,.034,-.72-j*.75,.36,.032,.55,0,(j%3-1)*.04,0);
-  // A continuous side path joins the existing west foyer door to the back gate.
-  // Its centre stays outside the house wall, then meets the middle garden aisle.
-  P('bevel',M.gravel,-.65,.016,1.32,.81,.027,10.7);
-  P('bevel',M.gravel,-.05,.018,-3.6,1.75,.027,.9);
-  P('bevel',M.gravel,-.12,.018,6.25,1.55,.027,.82);
-  for(let i=0;i<17;i++)P('bevel',i%3?M.stone:M.stone2,-.65,.035,6.25-i*.6,.57,.035,.52,0,(i%3-1)*.035,0);
-  for(const x of [-.55,.05,.65])P('bevel',M.stone,x,.035,-3.6,.55,.035,.58);
+  // A single, level sandstone path turns into the open gate.
+  const {x:wx0,entry:front,gate:back,width:walkWidth}=yard;
+  P('box',M.gravel,wx0,-.004,(front+back)/2,walkWidth,.034,front-back+walkWidth);
+  P('box',M.gravel,-.01,-.004,back,.98,.034,.92);
+  P('box',M.gravel,-.075,-.004,front,.35,.034,.85);
+  const stride=(front-back)/16;
+  for(let i=0;i<=16;i++){
+    const z=front-stride*i;
+    P('bevel',i%4?M.stone:M.stone2,wx0,.022,z,.827,.022,stride-.04,0,(i%3-1)*.008,0);
+    if(i>0&&i<16)P('bevel',M.stone2,wx0-.472,.022,z,.075,.039,stride-.011);
+  }
+  P('bevel',M.stone,-.095,.022,front,.225,.022,.79);
+  P('bevel',M.stone2,.11,.032,back,.623,.027,.65);
   // Low cottage fence. A gate on the west connects to the existing side yard.
   for(let i=0;i<25;i++) {
     const x=.4+i*.52;P('bevel',M.cream,x,.52,-7.42,.11,1.02,.09);
@@ -210,7 +214,7 @@ export function createGardenWorld(world, renderer, { quality = 'balanced' } = {}
   P('bevel',M.brass,5.05,.9,-6.95,.16,.015,.12);
   // Small fixed garden lanterns keep paths readable even while the house sleeps.
   const lanternGlow=material(0xffe2ac,.45,{emissive:0xffc976,emissiveIntensity:.8});
-  for(const [x,z] of [[.56,-4.45],[12.55,-6.35]]) {
+  for(const [x,z] of [[.29,-5.04],[12.55,-6.06]]) {
     P('bevel',M.darkwood,x,.64,z,.07,1.28,.07);
     P('bevel',M.iron,x,1.29,z,.24,.045,.24);
     P('bevel',lanternGlow,x,1.46,z,.15,.29,.15);
@@ -219,7 +223,7 @@ export function createGardenWorld(world, renderer, { quality = 'balanced' } = {}
     const light=new THREE.PointLight(0xffd396,3.2,7,2);light.position.set(x,1.48,z);group.add(light);
   }
   // Flower companions and border herbs: deliberately sparse around work routes.
-  for(const [x,z] of [[.75,-6.85],[4.1,-6.94],[8.2,-6.94],[9.05,-6.94],[12.5,-.65]]) {
+  for(const [x,z] of [[.75,-6.85],[3.55,-6.94],[8.2,-6.94],[9.05,-6.94],[12.5,-.65]]) {
     P('pot',M.terracotta,x,.18,z,.21,.33,.21);P('cyl',M.soil,x,.35,z,.16,.015,.16);
     for(let i=0;i<5;i++) {
       const a=i*TAU/5,xx=x+Math.cos(a)*.13,zz=z+Math.sin(a)*.13;

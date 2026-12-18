@@ -1,4 +1,3 @@
-const _petName = () => (typeof process !== 'undefined' && process.env?.LIVING_PET_BOT_NAME?.trim()) || '小宠';
 // Shared by the production bridge and local preview. A job is proposed first,
 // walked to second, worked on third, then committed with its receipt in ONE
 // garden save. The home save is only a presentation/behavior checkpoint.
@@ -6,12 +5,13 @@ import { CROPS, GARDEN_RULES, advanceGarden, applyGardenAction, gardenView, norm
 import { loadGarden, saveGarden } from './garden-store.js';
 import { loadHomeState, saveHomeState, advanceHomeState, beginGardenWork, endGardenWork, homeView } from './home-state.js';
 
+const petName = () => globalThis.__LIVING_PET_BOT_NAME__ || (typeof process !== 'undefined' && process.env?.LIVING_PET_BOT_NAME?.trim()) || '小宠';
 const ACTIONS = ['till','plant','water','fertilize','harvest','sell','buySeed','buyCompost'];
 const plotAction = (a) => ['till','plant','water','fertilize','harvest'].includes(a.type);
 const labels = {till:'松土',plant:'播种',water:'浇水',fertilize:'施肥',harvest:'采收',sell:'出售收成',buySeed:'购买种子',buyCompost:'补充堆肥',visit:'巡视菜园'};
 const keyOf = (a) => JSON.stringify([a.type,a.plotId??null,a.cropId??null,a.quantity??1,a.enabled??null]);
 
-function restReason(home, now, env = {}) {
+export function restReason(home, now, env = {}) {
   const hour = new Date(now).getHours() + new Date(now).getMinutes()/60;
   if (home.asleep || home.sleepPending || hour >= 22.5 || hour < 6.8) return '天晚了，先休息，醒来再照料菜园';
   const n=home.needs;
@@ -66,6 +66,23 @@ function validForJob(g, job, now){
   const p=job.expectedPlot ? g.plots[job.action.plotId] : null;
   if(p && (p.cropId!==job.expectedPlot.cropId || p.plantedAt!==job.expectedPlot.plantedAt)) return {ok:false,message:'这畦已经有人照料过，已取消旧任务，重新安排'};
   return job.action.type==='visit'?{ok:true}:applyGardenAction(g,job.action,now);
+}
+export function queueEntry(g,job,now){
+  const a=job.action;
+  const plot=plotAction(a)?g.plots[a.plotId]:null;
+  const subject=Number.isInteger(a.plotId)?(a.plotId+1)+'号田':a.cropId||'';
+  const count=a.quantity?' × '+a.quantity:'';
+  let why='';
+  if(plotAction(a)&&(!plot||!job.expectedPlot))why='缺少原地块依据';
+  else if(plot && (plot.cropId!==job.expectedPlot.cropId || plot.plantedAt!==job.expectedPlot.plantedAt))why='已换茬，原安排不适用';
+  else{
+    const valid=validForJob(g,job,now);
+    if(!valid.ok)why=valid.message||'条件有变化';
+  }
+  return {id:job.id,action:labels[a.type]+subject+count,createdAt:job.createdAt,why};
+}
+export function matchingJob(g,action,now) {
+  return g.care.queue.find(j=>keyOf(j.action)===keyOf(action)&&!queueEntry(g,j,now).why);
 }
 function publicView(g,home,now){
   const view=gardenView(g,now), task=view.care.task;
@@ -132,7 +149,7 @@ function resolvePending(g, h, decision, now) {
 export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),storage={loadHomeState,saveHomeState,loadGarden,saveGarden}}){
   if(!homeFile||!gardenFile) throw new Error('菜园照料需要独立的房间与菜园存档路径');
   let lastHomeSave=0;
-  function tick(now=Date.now()){
+  function tick(now=Date.now(),chosenId=''){
     const env=getEnv(now)||{};
     let g=advanceGarden(storage.loadGarden(gardenFile,now),now);
     let h=storage.loadHomeState(homeFile,now);
@@ -172,12 +189,12 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
       const dwell=h.dwell?.target?.gardenJobId===job.id;
       if(route){job.phase='walking';g.care.status=`正在走去${labels[job.action.type]}`;}
       else if(dwell){
-        job.phase='working';job.workUntil=h.dwell.until;g.care.status=`${_petName()}正在${labels[job.action.type]}`;
+        job.phase='working';job.workUntil=h.dwell.until;g.care.status=`${petName()}正在${labels[job.action.type]}`;
         if(now>=h.dwell.until){
           const valid=validForJob(g,job,now);
           const result=valid.ok?(job.action.type==='visit'?{ok:true,state:g,message:'到了菜园门口，看看菜畦的长势'}:applyGardenAction(g,job.action,now)):valid;
           if(result.state)g=result.state;
-          finish(g,job,result.ok,`${_petName()}：${result.message}`,now);
+          finish(g,job,result.ok,`${petName()}：${result.message}`,now);
           // Persist receipt BEFORE clearing home dwell: replay cannot spend/reward twice.
           storage.saveGarden(gardenFile,g);gardenCommit=true;
           h=endGardenWork(h,job,now,g.care.status,result.ok);homeTransition=true;
@@ -186,13 +203,19 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
         finish(g,job,false,'你的新安排已接手，原菜园任务已取消',now,'cancelled');homeTransition=true;
       }else{
         // Missing home checkpoint after crash: restart the physical trip; no effect yet.
-        h=beginGardenWork(h,job,now);job.startedAt=now;job.phase='walking';homeTransition=true;
+        h=beginGardenWork(h,job,now);homeTransition=true;
+        if(h.route?.target?.gardenJobId===job.id){job.startedAt=now;job.phase='walking';}
+        else finish(g,job,false,'找不到通往菜园的路线，未执行',now);
       }
     }
     if(!g.care.task){
       if(reason){g.care.status=reason;}
-      else if(!h.route&&!h.dwell&&now>=g.care.nextPlanAt){
-        let next=g.care.queue.shift()||null;
+      else if(env.directed && g.care.queue.length && !chosenId){
+        // 旧请求仅供核对。身体恢复、重新加载或一次查状态都不代表重新选择了旧任务。
+        g.care.status='有待选择的旧安排，尚未启动';
+      }else if(!h.route&&!h.dwell&&now>=g.care.nextPlanAt){
+        const index=chosenId?g.care.queue.findIndex(v=>v.id===chosenId):0;
+        let next=index<0?null:g.care.queue.splice(index,1)[0]||null;
         if(!next&&g.care.autoEnabled&&env.allowGardenPlan){
           const action=planGardenAction(g,g.care.rotation,now);
           if(action)next=createJob(g,action,'auto',now);
@@ -202,9 +225,12 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
           if(!valid.ok){finish(g,next,false,valid.message,now);}
           else{
             g.care.task=next;next.startedAt=now;next.phase='walking';
-            h=beginGardenWork(h,next,now);g.care.status=`出发去${labels[next.action.type]}`;homeTransition=true;
+            h=beginGardenWork(h,next,now);
+            if(h.route?.target?.gardenJobId===next.id)g.care.status=`出发去${labels[next.action.type]}`;
+            else finish(g,next,false,'找不到通往菜园的路线，未执行',now);
+            homeTransition=true;
           }
-        }else{g.care.status=g.care.autoEnabled?'菜园照料好了，等作物慢慢长大':`自主照料已暂停，你仍可请${_petName()}完成指定操作`;g.care.nextPlanAt=now+15_000;}
+        }else{g.care.status=g.care.autoEnabled?'菜园照料好了，等作物慢慢长大':`自主照料已暂停，你仍可请${petName()}完成指定操作`;g.care.nextPlanAt=now+15_000;}
       }
     }
     if(!gardenCommit && (careDirty || JSON.stringify(g.care)!==beforeCare))storage.saveGarden(gardenFile,g);
@@ -225,6 +251,8 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
     if(type==='auto')action.enabled=input.enabled;
     let g=advanceGarden(storage.loadGarden(gardenFile,now),now);
     if(type==='careNow'){
+      if(g.care.queue.length&&!g.care.task&&!g.care.pendingConflict)
+        return {ok:false,message:`有未开始的旧安排，${petName()}可以逐项查看后再选择。`};
       let h=storage.loadHomeState(homeFile,now);
       const decision=input.decision;
       if(decision!==undefined && !['force','defer'].includes(decision))return {ok:false,message:'请选择先做手头的事或直接去菜园'};
@@ -261,19 +289,25 @@ export function createGardenCaretaker({homeFile,gardenFile,getEnv=()=>({}),stora
         const job=g.care.task,h=endGardenWork(storage.loadHomeState(homeFile,now),job,now,'自主照料已暂停');
         finish(g,job,false,'自主照料已暂停',now,'cancelled');storage.saveHomeState(homeFile,h,now);
       }
-      const message=input.enabled?`${_petName()}会自己安排照料菜园`:'已暂停自主照料';g.care.status=message;
+      const message=input.enabled?`${petName()}会自己安排照料菜园`:'已暂停自主照料';g.care.status=message;
       if(requestId)g.care.receipts.push({requestId,jobId:'',fingerprint,status:'completed',message,at:now});
       g.care=normalizeGardenCare(g.care);storage.saveGarden(gardenFile,g);
       const result=tick(now);return {ok:true,accepted:false,status:'completed',requestId,message,garden:result.garden,home:homeView(result.state,now,result.env)};
     }
+    if(getEnv(now)?.directed && matchingJob(g,action,now))return {ok:false,message:'已有相同的待选安排，请先查看菜园。'};
     if(g.care.queue.length>=16)return {ok:false,message:'她已经记下很多安排，等完成一些后再告诉她吧'};
     const valid=type==='visit'?{ok:true}:applyGardenAction(g,action,now);
     if(!valid.ok)return {ok:false,message:valid.message};
     const job=createJob(g,action,'requested',now,requestId);g.care.queue.push(job);g.care.nextPlanAt=0;
-    const message=`已记下${labels[type]}，${_petName()}会走到现场完成；完成后才会结算`;
+    const message=`已记下${labels[type]}，${petName()}会走到现场完成；完成后才会结算`;
     if(requestId)g.care.receipts.push({requestId,jobId:job.id,fingerprint,status:'queued',message,at:now});
     g.care=normalizeGardenCare(g.care);storage.saveGarden(gardenFile,g);
-    const result=tick(now);return {ok:true,accepted:true,status:'queued',requestId,message,garden:result.garden,home:homeView(result.state,now,result.env)};
+    const result=tick(now,job.id);
+    const started=result.garden.care.task?.id===job.id;
+    const note=started?'已出发去'+labels[type]+'，尚未完成':message;
+    return {ok:true,accepted:true,status:started?'started':'queued',requestId,
+      message:!started && getEnv(now)?.directed?'已记下'+labels[type]+'，尚未出发，等'+petName()+'选择':note,
+      garden:result.garden,home:homeView(result.state,now,result.env)};
   }
   return {tick,control};
 }

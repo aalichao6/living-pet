@@ -236,7 +236,10 @@ class Main(star.Star):
 
     @llm_tool(name="pc_screenshot")
     async def pc_screenshot(self, event: AstrMessageEvent) -> str:
-        """截一张主人当前屏幕发给主人。主人说“看看屏幕”“截个图”时用。"""
+        """截一张主人当前屏幕的原图，直接发到主人 QQ 上。图只给主人，你自己看不到图里有什么。
+
+        主人说“截个图”“把屏幕发我”时用。想知道他在干嘛、屏幕上是什么，用 pc_look（看一帧）或 pc_watch（看一段）。
+        """
         if not _is_owner(event):
             _log(f"DENY pc_screenshot by {event.get_sender_id()}")
             yield event.plain_result(REFUSE)
@@ -256,7 +259,7 @@ class Main(star.Star):
 
     @llm_tool(name="pc_look")
     async def pc_look(self, event: AstrMessageEvent, question: str = "") -> str:
-        """看一眼主人的屏幕，用自己的话告诉他上面有什么。主人说“看看我在干嘛”“屏幕上是什么”时用。
+        """看一眼主人的屏幕，你自己能看见画面，再用自己的话告诉他上面有什么。主人说“看看屏幕”“看看我在干嘛”“屏幕上是什么”时用。
 
         Args:
             question(string): 可选，你特别想知道什么，比如“他在玩什么游戏”“这个报错是什么”

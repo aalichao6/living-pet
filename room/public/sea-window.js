@@ -1,3 +1,4 @@
+import {furniture as F} from './home-layout.js';
 import {buildObservationHall} from './observation-hall.js';
 import * as THREE from './vendor/three.module.js';
 
@@ -30,20 +31,21 @@ export function furnishYue(world) {
   const updateStairDoor=buildObservationHall(root,world.textures.wood);
 
   // The whale is an actual lamp with a body, flukes and two eyes.
+  const lampGroup=new THREE.Group();lampGroup.position.set(F.whaleTable[0]-6.74,0,F.whaleTable[1]-8.46);root.add(lampGroup);
   const lightMat=matte(0xffdfa4,{emissive:0xffb451,emissiveIntensity:1});
-  mesh(root,new THREE.CylinderGeometry(.31,.31,.045,20),oak,6.74,.60,8.46);
-  mesh(root,new THREE.CylinderGeometry(.045,.09,.59,12),bronze,6.74,.30,8.46);
-  oval(root,lightMat,6.73,.78,8.45,.22,.14,.12);
-  for(const sign of [-1,1]){const f=oval(root,lightMat,6.51,.82,8.45+sign*.061,.103,.034,.049);f.rotation.z=-.28;f.rotation.y=sign*.6;}
-  oval(root,matte(0x463e30),6.86,.82,8.35,.014,.014,.014);
-  const light=new THREE.PointLight(0xffbf76,1.1,2.3);light.position.set(6.74,.92,8.45);root.add(light);
+  mesh(lampGroup,new THREE.CylinderGeometry(.29,.29,.045,20),oak,6.74,.60,8.46);
+  mesh(lampGroup,new THREE.CylinderGeometry(.045,.09,.59,12),bronze,6.74,.30,8.46);
+  oval(lampGroup,lightMat,6.73,.78,8.45,.22,.14,.12);
+  for(const sign of [-1,1]){const f=oval(lampGroup,lightMat,6.51,.82,8.45+sign*.061,.103,.034,.049);f.rotation.z=-.28;f.rotation.y=sign*.6;}
+  oval(lampGroup,matte(0x463e30),6.86,.82,8.35,.014,.014,.014);
+  const light=new THREE.PointLight(0xffbf76,1.1,2.3);light.position.set(6.74,.92,8.45);lampGroup.add(light);
 
   // Kitchen kettle + cocoa canister on the stove counter
-  const kettle=new THREE.Group();kettle.position.set(2.8,.94,.48);root.add(kettle);
+  const kettle=new THREE.Group();kettle.position.set(2.76,.986,.53);root.add(kettle);
   oval(kettle,enamel,0,.14,0,.16,.17,.15);mesh(kettle,new THREE.CylinderGeometry(.105,.13,.035,18),bronze,0,.275,0);
   oval(kettle,bronze,0,.305,0,.028,.025,.028);ring(kettle,bronze,-.125,.155,0,.119,.021);
   const spout=mesh(kettle,new THREE.ConeGeometry(.066,.19,12),enamel,.165,.17,0);spout.rotation.z=-.92;
-  const cocoaTin=new THREE.Group();cocoaTin.position.set(2.47,.94,.52);root.add(cocoaTin);
+  const cocoaTin=new THREE.Group();cocoaTin.position.set(2.32,.924,.52);root.add(cocoaTin);
   mesh(cocoaTin,new THREE.CylinderGeometry(.055,.055,.14,20),matte(0x5b3523),0,.07,0);
   mesh(cocoaTin,new THREE.CylinderGeometry(.0565,.0565,.046,20),cream,0,.072,0);
   mesh(cocoaTin,new THREE.CylinderGeometry(.058,.058,.02,20),bronze,0,.145,0);
@@ -65,7 +67,7 @@ export function furnishYue(world) {
   }
   const steamMat=new THREE.MeshBasicMaterial({color:0xeef5f0,transparent:true,opacity:.22,depthWrite:false});
   const cupSteam=oval(cup,steamMat,0,.20,0,.032,.065,.032);cupSteam.visible=false;
-  root.add(cup);cup.position.set(3.12,.94,.55);
+  root.add(cup);cup.position.set(1.9,.923,.6);
   const steam=oval(kettle,steamMat,.19,.36,0,.033,.10,.032);
 
   // Snack prop builders (reused on cabinet shelves and in Yueyue's hand)
@@ -73,6 +75,8 @@ export function furnishYue(world) {
   const fishGold=matte(0xd69438), kraft=matte(0xdcc299), chipCoral=matte(0xe66838), chipSun=matte(0xf2c144);
   const chocoDark=matte(0x3b2015), chocoWrap=matte(0x9b332a);
   const candyWhite=matte(0xfaf6ee), candyBlue=matte(0x2859a8), candyRed=matte(0xc83c3c);
+  const noriGreen=matte(0x1f5c3a,{roughness:.55}), noriLeaf=matte(0x132b1c,{roughness:.45}), noriMint=matte(0x63a674);
+  const pudCup=matte(0xf0f7ff,{roughness:.22,metalness:.05}), pudBody=matte(0xfae28c,{roughness:.3}), pudCaramel=matte(0x8a4212,{roughness:.2}), pudChill=matte(0xbfe4f8,{roughness:.25});
 
   function buildSnackMesh(kind, scale=1){
     const g=new THREE.Group();
@@ -106,27 +110,41 @@ export function furnishYue(world) {
         const twist=mesh(g,new THREE.ConeGeometry(.018,.026,10),candyWhite,sign*.052,.048,0);
         twist.rotation.z=sign>0?-Math.PI/2:Math.PI/2;
       }
+    } else if(kind==='seaweed'){
+      box(g,noriGreen,0,.052,0,.096,.096,.024);
+      box(g,noriMint,0,.054,.013,.078,.044,.004);
+      box(g,goldFoil,0,.022,.013,.092,.012,.004);
+      box(g,noriGreen,0,.104,0,.098,.010,.014);
+      box(g,noriGreen,0,.004,0,.098,.008,.014);
+      box(g,noriLeaf,-.016,.116,.002,.034,.024,.005).rotation.z=.12;
+      box(g,noriLeaf,.016,.115,-.002,.034,.022,.005).rotation.z=-.1;
+    } else if(kind==='pudding'){
+      mesh(g,new THREE.CylinderGeometry(.044,.034,.068,18),pudCup,0,.038,0);
+      mesh(g,new THREE.CylinderGeometry(.040,.032,.056,18),pudBody,0,.044,0);
+      mesh(g,new THREE.CylinderGeometry(.038,.040,.015,18),pudCaramel,0,.074,0);
+      const rim=mesh(g,new THREE.TorusGeometry(.044,.0045,8,20),pudChill,0,.074,0);
+      rim.rotation.x=Math.PI/2;
     }
     g.scale.setScalar(scale);
     return g;
   }
 
-  // Kitchen snack cabinet along the north wall beside the counter (x=4.08, z=0.36)
-  const cabinet=new THREE.Group();cabinet.position.set(4.08,0,.36);root.add(cabinet);
+  // Kitchen snack cabinet along the north wall beside the counter
+  const cabinet=new THREE.Group();cabinet.position.set(F.snack[0],0,F.snack[1]);root.add(cabinet);
   box(cabinet,oak,0,.78,-.16,.48,1.52,.024);
   for(const sx of [-.23,.23]) box(cabinet,oak,sx,.78,0,.024,1.52,.34);
   box(cabinet,oakLight,0,1.55,0,.50,.032,.36);
   box(cabinet,matte(0x5c4432),0,.04,0,.46,.08,.31);
   box(cabinet,cream,0,.78,-.144,.43,1.44,.008);
-  const shelfY={fish:1.22,chips:.92,chocolate:.62,rabbit:.32};
-  const shelfItems={fish:[],chips:[],chocolate:[],rabbit:[]};
+  const shelfY={fish:1.32,chips:1.10,chocolate:.88,rabbit:.66,seaweed:.44,pudding:.22};
+  const shelfItems={fish:[],chips:[],chocolate:[],rabbit:[],seaweed:[],pudding:[]};
   for(const [kind,y] of Object.entries(shelfY)){
-    box(cabinet,oakLight,0,y,0,.44,.022,.32);
-    box(cabinet,bronze,0,y+.016,.155,.43,.008,.008);
+    box(cabinet,oakLight,0,y,0,.44,.020,.32);
+    box(cabinet,bronze,0,y+.014,.155,.43,.007,.007);
     for(let i=0;i<6;i++){
       const col=i%3, row=Math.floor(i/3);
-      const item=buildSnackMesh(kind,.86);
-      item.position.set((col-1)*.128,y+.012,.055-row*.105);
+      const item=buildSnackMesh(kind,.80);
+      item.position.set((col-1)*.128,y+.011,.055-row*.105);
       item.rotation.y=(col-1)*-.08;
       cabinet.add(item);
       shelfItems[kind].push(item);
@@ -134,8 +152,8 @@ export function furnishYue(world) {
   }
   if(Array.isArray(world.hotspots)){
     const hs=new THREE.Mesh(new THREE.CylinderGeometry(.38,.38,1.5,10),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));
-    hs.position.set(4.02,.75,.52);
-    hs.userData.hotspot={title:'零食柜',sub:'分格摆着小鱼干、薯片、巧克力和大白兔奶糖',room:'kitchen',spot:'snack',label:'零食柜前'};
+    hs.position.set(F.snack[0],.75,F.snack[1]+.06);
+    hs.userData.hotspot={title:'零食柜',sub:'分格摆着小鱼干、薯片、巧克力、大白兔奶糖、海苔（脆脆的）和布丁（凉的）',room:'kitchen',spot:'snack',label:'零食柜前'};
     hs.name='hotspot:零食柜';
     root.add(hs);
     world.hotspots.push(hs);
@@ -147,14 +165,16 @@ export function furnishYue(world) {
     fish:buildSnackMesh('fish',1.12),
     chips:buildSnackMesh('chips',1.12),
     chocolate:buildSnackMesh('chocolate',1.18),
-    rabbit:buildSnackMesh('rabbit',1.25)
+    rabbit:buildSnackMesh('rabbit',1.25),
+    seaweed:buildSnackMesh('seaweed',1.14),
+    pudding:buildSnackMesh('pudding',1.18)
   };
   for(const v of Object.values(heldVariants)){v.visible=false;heldSnack.add(v);}
 
   let life={whaleLamp:true},her=null;
   function orientYaw(view,cameraPosition){
     if(!her)return 0;
-    if(view!=='eyes' && !her.walking && cameraPosition){
+    if(view!=='eyes' && !her.walking && her.spot==='free' && cameraPosition){
       return Math.atan2(cameraPosition.x-her.pos[0],cameraPosition.z-her.pos[1]);
     }
     return Math.PI-(Number(her.facing)||0)*Math.PI/180;
@@ -179,7 +199,7 @@ export function furnishYue(world) {
     const _petCup = life.cupOwner ? life.cupOwner==='pet' : (Boolean(life.cup) && life.cup !== (life.ownerName || '主人') && life.cup !== '主人');
     if(_petCup && her){
       if(her.asleep || her.pose==='lie'){
-        cup.position.set(10.45,.58,.95);
+        cup.position.set(10.24,.516,.42);
         cup.rotation.set(0,0,0);
       } else if(view==='eyes'){
         const eye=1.22+(her.elev||0);
@@ -196,9 +216,9 @@ export function furnishYue(world) {
         cup.rotation.set(life.drinking?-.22:0, yaw, 0);
       }
     } else if(life.cupOwner ? life.cupOwner==='owner' : Boolean(life.cup && (life.cup === (life.ownerName || '主人') || life.cup === '主人'))){
-      cup.position.set(7.06,.64,8.46);cup.rotation.set(0,0,0);
+      cup.position.set(F.whaleTable[0]+.09,.622,F.whaleTable[1]-.15);cup.rotation.set(0,Math.PI,0);
     } else {
-      cup.position.set(3.12,.94,.55);cup.rotation.set(0,0,0);
+      cup.position.set(1.9,.923,.6);cup.rotation.set(0,0,0);
     }
 
     const sk=life.snack||'';
@@ -232,7 +252,8 @@ export function furnishYue(world) {
       steam.visible=life.kettle==='boiling';
       updateProps(0,'overview',null);
     },
-    frame(t,view,cameraPosition){
+    frame(t,view,cameraPosition,display){
+      if (display) her=display;
       updateStairDoor(t,her,view==='overview'?null:cameraPosition);
       lagoon.frame(t,cameraPosition);
       steam.scale.y=.08+Math.sin(t*.004)*.022;

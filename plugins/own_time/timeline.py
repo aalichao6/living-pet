@@ -2,6 +2,9 @@
 from datetime import datetime, timedelta
 import json
 import os
+import re
+
+_STALE_SNACK_EMPTY_RE = re.compile(r"[；;]\s*零食柜里的[^；;。]*?可以跟爹说一声补货")
 
 TOPICS = ("视频", "游戏", "绘画", "音乐", "房间", "阅读", "日常")
 DELIVERY = {"sent": "已送达", "unknown": "送达待核对", "failed": "发送失败",
@@ -39,11 +42,21 @@ def planner_event(row):
 
 
 DRAFT_CHAR_CAP = 25000
+DRAFT_REBUILD_TARGET = 20000
 REALTIME_CHAR_CAP = 5000
-DRAFT_EXPIRY_MARGIN = timedelta(hours=23, minutes=15)
-DRAFT_HEADER = "【近24小时已确认行动底稿（早于实时区）】"
-EXPIRING_HEADER = "【临近满24小时的旧记录】"
+CHAT_TOTAL_CAP = 30000
+CHAT_YESTERDAY_CAP = 15000
+DRAFT_HEADER = "【昨日12点至今已确认行动底稿（早于实时区）】"
+EXPIRING_HEADER = "【较早的行动记录】"
 REALTIME_HEADER = "【当前时间及刚发生的行动回执】"
+YESTERDAY_CHAT_PREFIX = "【昨日12点至24点自主行动记录"
+TODAY_CHAT_PREFIX = "【今日0点至今自主行动记录"
+
+
+def window_start(now):
+    """Return yesterday 12:00:00 in now's timezone (lazy per-calendar-day anchor)."""
+    yday = now.date() - timedelta(days=1)
+    return datetime(yday.year, yday.month, yday.day, 12, 0, 0, tzinfo=now.tzinfo)
 
 
 def floor_quarter_hour(dt):
@@ -71,6 +84,7 @@ class Timeline:
         self.diary_notes = {}
         self._draft = None
         self._fallback_rounds = []
+        self._chat_yday_cache = None
 
     def remember_diary(self, attempt, at, note):
         if attempt and note:
@@ -103,13 +117,13 @@ class Timeline:
             return []
 
     def _collect_entries(self, now):
-        """Run the authoritative 24h state machine and return structured entries + diary set."""
-        low = now - timedelta(hours=24)
-        self.diary_notes = {key: pair for key, pair in self.diary_notes.items() if low < pair[0] <= now}
+        """Run the authoritative state machine for [yesterday 12:00:00, now] and return entries + diary set."""
+        low = window_start(now)
+        self.diary_notes = {key: pair for key, pair in self.diary_notes.items() if low <= pair[0] <= now}
         days = sorted({low.date(), now.date()})
         self.parts = {d: part for d, part in self.parts.items() if d in days}
         events = sorted((entry for day in days for entry in self._rows(day)
-                         if low < entry[0] <= now), key=lambda entry: entry[0])
+                         if low <= entry[0] <= now), key=lambda entry: entry[0])
         actions, pending, receipts, entries = {}, {}, set(), []
         say_by_ref = {}
         stop_counts = {}
@@ -274,8 +288,9 @@ class Timeline:
                 state = "旧工具有回执，是否读到正文待核对"
                 legacy_unverified = True
             parts = [label, state]
-            if row["reason"] and row["reason"] not in ("工具已返回结果", "工具没有完成所选事项"):
-                parts.append(row["reason"])
+            clean_reason = _STALE_SNACK_EMPTY_RE.sub("", str(row["reason"] or "")).strip()
+            if clean_reason and clean_reason not in ("工具已返回结果", "工具没有完成所选事项"):
+                parts.append(clean_reason)
             dday = None
             note_at = None
             if row["diary_day"] and row["status"] == "done":
@@ -295,7 +310,7 @@ class Timeline:
                 and not legacy_unverified
             )
             eff_status = row["status"] if row["status"] in ("done", "partial", "idle", "uncertain") else "uncertain"
-            eff_reason = row["reason"] or state
+            eff_reason = clean_reason or state
 
             if idx is None:
                 actions[key] = len(entries)
@@ -348,7 +363,7 @@ class Timeline:
         entries, diary_days, _, _ = self._collect_entries(now)
         if not entries:
             return ""
-        header = f"【最近24小时行动流水，{len(entries)}条】"
+        header = f"【昨日12点至今行动流水，{len(entries)}条】"
         if diary_days:
             header += f" 已核实读到{len(diary_days)}篇不同日期的日记。"
         body, size = [], 0
@@ -362,54 +377,195 @@ class Timeline:
             header += f" 较早的{len(entries)-len(body)}条未列出。"
         return "\n\n" + header + "\n" + "\n".join(reversed(body))
 
-    def _build_draft(self, entries, t_cut, round_id):
-        min_at = t_cut - DRAFT_EXPIRY_MARGIN
+    @staticmethod
+    def _fit_chat_section(prefix, entries, diary_days, cap, omitted_prefix):
+        if not entries or cap <= 0:
+            return ""
+        base_header = f"{prefix}（共{len(entries)}条）】"
+        if diary_days:
+            base_header += f" 已核实读到{len(diary_days)}篇不同日期的日记。"
+        raw_lines = [e["rendered_line"] for e in entries]
+        full_text = base_header + "\n" + "\n".join(raw_lines)
+        if len(full_text) <= cap:
+            return full_text
+
+        comp_lines = [_compress_line_text(line, limit=100) for line in raw_lines]
+        comp_text = base_header + "\n" + "\n".join(comp_lines)
+        if len(comp_text) <= cap:
+            return comp_text
+
+        # Reserve enough room for the omitted-count suffix on header
+        reserve = len(f" {omitted_prefix}{len(entries)}条未列出。")
+        body_budget = cap - len(base_header) - reserve
+        if body_budget <= 0:
+            return base_header[:cap]
+        kept_rev = []
+        used = 0
+        for line in reversed(comp_lines):
+            need = 1 + len(line)
+            if used + need > body_budget:
+                break
+            kept_rev.append(line)
+            used += need
+        omitted = len(entries) - len(kept_rev)
+        header = base_header + (f" {omitted_prefix}{omitted}条未列出。" if omitted > 0 else "")
+        if not kept_rev:
+            return header[:cap]
+        return header + "\n" + "\n".join(reversed(kept_rev))
+
+    def render_chat_blocks(self, now, *, total_cap=CHAT_TOTAL_CAP, yesterday_cap=CHAT_YESTERDAY_CAP):
+        """Return (yesterday_block, today_block, meta) for QQ & room private chat.
+
+        - yesterday_block: [yesterday 12:00:00, today 00:00:00), immutable all day, <= yesterday_cap.
+        - today_block: [today 00:00:00, now], dynamic budget = max(0, total_cap - len(yesterday_block)).
+        - Total length strictly <= total_cap (30,000 chars).
+        """
+        entries, _, _, _ = self._collect_entries(now)
+        start_dt = window_start(now)
+        midnight_dt = datetime(now.year, now.month, now.day, 0, 0, 0, tzinfo=now.tzinfo)
+        yday_entries = [e for e in entries if e["at"] < midnight_dt]
+        today_entries = [e for e in entries if e["at"] >= midnight_dt]
+
+        eff_yday_cap = min(yesterday_cap, total_cap)
+        yday_sig = (
+            now.date(),
+            eff_yday_cap,
+            tuple((e["at"].isoformat(), e["rendered_line"], e["diary_day"]) for e in yday_entries),
+        )
+        if self._chat_yday_cache and self._chat_yday_cache[0] == yday_sig:
+            yesterday_block = self._chat_yday_cache[1]
+        else:
+            yday_diaries = {e["diary_day"] for e in yday_entries if e["diary_day"]}
+            yesterday_block = self._fit_chat_section(
+                YESTERDAY_CHAT_PREFIX,
+                yday_entries,
+                yday_diaries,
+                eff_yday_cap,
+                "昨日较早的",
+            )
+            self._chat_yday_cache = (yday_sig, yesterday_block)
+
+        today_cap = max(0, total_cap - len(yesterday_block))
+        today_diaries = {e["diary_day"] for e in today_entries if e["diary_day"]}
+        today_block = self._fit_chat_section(
+            TODAY_CHAT_PREFIX,
+            today_entries,
+            today_diaries,
+            today_cap,
+            "今日较早的",
+        )
+
+        meta = {
+            "ok": True,
+            "anchor_day": now.date().isoformat(),
+            "window_start": start_dt.isoformat(),
+            "window_start_ts": start_dt.timestamp(),
+            "yesterday_count": len(yday_entries),
+            "today_count": len(today_entries),
+            "yesterday_chars": len(yesterday_block),
+            "today_chars": len(today_block),
+        }
+        return yesterday_block, today_block, meta
+
+    def _build_draft(self, entries, t_cut, round_id, anchor_day, *, cap=DRAFT_CHAR_CAP):
         eligible = [
             e for e in entries
             if e["uid"] is not None
             and e["terminal_confirmed"]
             and e["latest_at"] <= t_cut
-            and e["earliest_at"] > min_at
         ]
         if not eligible:
             return {
+                "anchor_day": anchor_day,
                 "t_cut": t_cut,
                 "round_id": round_id,
                 "text": "",
                 "earliest_at": None,
                 "sigs": {},
+                "dropped_uids": set(),
             }
+        # Try uncompressed newest-first first; if exceeds cap, compress lines to preserve more history
+        raw_total = len(DRAFT_HEADER) + sum(1 + len(e["rendered_line"]) for e in eligible)
+        use_compressed = raw_total > cap
         kept_rev = []
         used = len(DRAFT_HEADER)
         for e in reversed(eligible):
-            line_len = 1 + len(e["rendered_line"])
-            if used + line_len > DRAFT_CHAR_CAP:
+            line = _compress_line_text(e["rendered_line"], limit=90) if use_compressed else e["rendered_line"]
+            line_len = 1 + len(line)
+            if used + line_len > cap:
                 break
-            kept_rev.append(e)
+            kept_rev.append((e, line))
             used += line_len
         kept = list(reversed(kept_rev))
         if not kept:
             return {
+                "anchor_day": anchor_day,
                 "t_cut": t_cut,
                 "round_id": round_id,
                 "text": "",
                 "earliest_at": None,
                 "sigs": {},
+                "dropped_uids": {e["uid"] for e in eligible},
             }
-        text = DRAFT_HEADER + "\n" + "\n".join(e["rendered_line"] for e in kept)
+        text = DRAFT_HEADER + "\n" + "\n".join(line for _, line in kept)
+        kept_uids = {e["uid"] for e, _ in kept}
         return {
+            "anchor_day": anchor_day,
             "t_cut": t_cut,
             "round_id": round_id,
             "text": text,
-            "earliest_at": min(e["earliest_at"] for e in kept),
-            "sigs": {e["uid"]: (e["rendered_line"], e["diary_day"]) for e in kept},
+            "earliest_at": min(e["earliest_at"] for e, _ in kept),
+            "sigs": {e["uid"]: (e["rendered_line"], e["diary_day"]) for e, _ in kept},
+            "dropped_uids": {e["uid"] for e in eligible if e["uid"] not in kept_uids},
         }
+
+    def _append_draft(self, entries, t_cut, round_id):
+        """Append newly confirmed entries <= t_cut to the existing same-day draft without altering its prefix.
+
+        Returns True if append succeeded (or no new entries); False if cap overflow forces full rebuild.
+        """
+        draft = self._draft
+        existing_sigs = draft["sigs"]
+        dropped_uids = draft.get("dropped_uids") or set()
+        new_eligible = [
+            e for e in entries
+            if e["uid"] is not None
+            and e["terminal_confirmed"]
+            and e["latest_at"] <= t_cut
+            and e["uid"] not in existing_sigs
+            and e["uid"] not in dropped_uids
+        ]
+        if not new_eligible:
+            draft["t_cut"] = t_cut
+            draft["round_id"] = round_id
+            return True
+
+        old_text = draft["text"]
+        base_prefix = old_text if old_text else DRAFT_HEADER
+        raw_addition = "".join("\n" + e["rendered_line"] for e in new_eligible)
+        if len(base_prefix) + len(raw_addition) <= DRAFT_CHAR_CAP:
+            addition = raw_addition
+        else:
+            comp_addition = "".join("\n" + _compress_line_text(e["rendered_line"], limit=80) for e in new_eligible)
+            if len(base_prefix) + len(comp_addition) <= DRAFT_CHAR_CAP:
+                addition = comp_addition
+            else:
+                return False
+
+        draft["text"] = base_prefix + addition
+        draft["t_cut"] = t_cut
+        draft["round_id"] = round_id
+        for e in new_eligible:
+            existing_sigs[e["uid"]] = (e["rendered_line"], e["diary_day"])
+            if draft["earliest_at"] is None or e["earliest_at"] < draft["earliest_at"]:
+                draft["earliest_at"] = e["earliest_at"]
+        return True
 
     @staticmethod
     def _format_stats_line(total_count, draft_count, shown_count, diary_count, omitted_count):
         if total_count == 0:
-            return "最近24小时暂无行动流水。"
-        parts = [f"最近24小时有效行动共{total_count}条（底稿{draft_count}条，本区列出{shown_count}条）。"]
+            return "昨日12点至今暂无行动流水。"
+        parts = [f"昨日12点至今有效行动共{total_count}条（底稿{draft_count}条，本区列出{shown_count}条）。"]
         if diary_count:
             parts.append(f"已核实读到{diary_count}篇不同日期的日记。")
         if omitted_count > 0:
@@ -436,10 +592,13 @@ class Timeline:
         """Return (stable_draft_for_system, realtime_and_expiring_for_user, meta).
 
         Guarantees:
-        1. Exact 24h rolling window: no event <= now - 24h ever stays in draft or realtime.
-        2. Dual pre-check before reusing draft: earliest_at > now - 24h AND every uid signature matches.
-        3. Round-Sticky across quarter-hours while pre-checks pass.
-        4. Stable draft <= 25,000 chars; realtime & expiring <= 5,000 chars (smooth single-round fallback to render() if mandatory items exceed 5,000 even after compression).
+        1. Fixed calendar-day window: [yesterday 12:00:00, now], lazily computed with zero midnight cron needed.
+        2. Same-day strictly append-only draft: crossing quarter-hours appends newly confirmed entries to the tail
+           without altering the existing prefix bytes (zero rolling head cache-busts).
+        3. Full rebuild only on cold_init, new_day (calendar date change), signature_mismatch (conflict receipt),
+           or draft_cap_overflow (rare >25,000 char day even after compressing new lines).
+        4. Round-Sticky across quarter-hours while pre-checks pass.
+        5. Stable draft <= 25,000 chars; realtime <= 5,000 chars (smooth single-round fallback if mandatory items > 5,000).
         """
         if round_id and round_id in self._fallback_rounds:
             rt = f"{REALTIME_HEADER}\n{clock_line}" if clock_line else REALTIME_HEADER
@@ -453,7 +612,7 @@ class Timeline:
             }
 
         entries, diary_days, by_attempt, latest_by_label = self._collect_entries(now)
-        low = now - timedelta(hours=24)
+        anchor_day = now.date()
         t_cut = floor_quarter_hour(now)
 
         rebuilt = False
@@ -461,34 +620,36 @@ class Timeline:
         if self._draft is None:
             rebuilt = True
             rebuild_reason = "cold_init"
+        elif self._draft.get("anchor_day") != anchor_day:
+            rebuilt = True
+            rebuild_reason = "new_day"
         else:
-            earliest = self._draft["earliest_at"]
-            if earliest is not None and earliest <= low:
-                rebuilt = True
-                rebuild_reason = "expired_24h"
-            else:
-                auth_by_uid = {e["uid"]: e for e in entries if e["uid"] is not None}
-                for uid, expected_sig in self._draft["sigs"].items():
-                    cur = auth_by_uid.get(uid)
-                    if (cur is None or not cur["terminal_confirmed"]
-                            or (cur["rendered_line"], cur["diary_day"]) != expected_sig):
-                        rebuilt = True
-                        rebuild_reason = "signature_mismatch"
-                        break
+            auth_by_uid = {e["uid"]: e for e in entries if e["uid"] is not None}
+            for uid, expected_sig in self._draft["sigs"].items():
+                cur = auth_by_uid.get(uid)
+                if (cur is None or not cur["terminal_confirmed"]
+                        or (cur["rendered_line"], cur["diary_day"]) != expected_sig):
+                    rebuilt = True
+                    rebuild_reason = "signature_mismatch"
+                    break
             if not rebuilt:
                 if t_cut != self._draft["t_cut"]:
                     if round_id and self._draft["round_id"] == round_id:
-                        # Round-Sticky: crossing a 15-min mark mid-round does not rebuild valid draft
+                        # Round-Sticky: crossing a 15-min mark mid-round keeps draft frozen
                         pass
                     else:
-                        rebuilt = True
-                        rebuild_reason = "new_quarter_hour"
+                        if self._append_draft(entries, t_cut, round_id):
+                            rebuild_reason = "appended"
+                        else:
+                            rebuilt = True
+                            rebuild_reason = "draft_cap_overflow"
                 elif round_id and self._draft["round_id"] != round_id:
                     # Adopt existing same-quarter-hour draft for this new round so it stays Round-Sticky
                     self._draft["round_id"] = round_id
 
         if rebuilt:
-            self._draft = self._build_draft(entries, t_cut, round_id)
+            build_cap = DRAFT_REBUILD_TARGET if rebuild_reason == "draft_cap_overflow" else DRAFT_CHAR_CAP
+            self._draft = self._build_draft(entries, t_cut, round_id, anchor_day, cap=build_cap)
 
         draft_sigs = self._draft["sigs"]
         draft_text = self._draft["text"]

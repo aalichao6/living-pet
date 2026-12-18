@@ -65,8 +65,10 @@ def load_config() -> dict[str, Any]:
         "modelscope_loras": {},
         "modelscope_vlm_model": "Qwen/Qwen2.5-VL-72B-Instruct",
         "modelscope_poll_interval": 3,
-        "modelscope_poll_timeout": 60,
+        "modelscope_poll_timeout": 90,
         "modelscope_edit_poll_timeout": 75,
+        "vlm_provider_order": ["zhipu", "modelscope"],
+        "vlm_timeout": 25.0,
         "zhipu_api_key": "",
         "zhipu_image_model": "cogview-3-flash",
         "zhipu_vlm_model": "glm-4v-flash",
@@ -365,7 +367,7 @@ async def generate_image_with_fallback(
             primary_model = str(cfg.get("modelscope_image_model") or "Qwen/Qwen-Image").strip()
             loras = cfg.get("modelscope_loras") if isinstance(cfg.get("modelscope_loras"), dict) else {}
             poll_interval = float(cfg.get("modelscope_poll_interval") or 3)
-            poll_timeout = float(cfg.get("modelscope_poll_timeout") or 60)
+            poll_timeout = float(cfg.get("modelscope_poll_timeout") or 90)
             try:
                 raw, engine = await _gen_modelscope_one(
                     client, ms_token, primary_model, styled_prompt, loras, poll_interval, poll_timeout
@@ -446,6 +448,7 @@ async def _call_vlm_prompt(
     prompt: str,
     max_tokens: int = 140,
     trim_limit: int = 120,
+    timeout: float = 25.0,
 ) -> str:
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -465,7 +468,7 @@ async def _call_vlm_prompt(
         "max_tokens": max_tokens,
         "temperature": 0.2,
     }
-    resp = await client.post(url, headers=headers, json=body, timeout=35.0)
+    resp = await client.post(url, headers=headers, json=body, timeout=timeout)
     resp.raise_for_status()
     text = _extract_chat_text(resp.json())
     if not text:
@@ -477,30 +480,41 @@ async def _run_vlm_chain(
     image_path: Path, prompt: str, cfg: dict[str, Any], *, max_tokens: int = 140, trim_limit: int = 120
 ) -> tuple[str, str]:
     data_url = await asyncio.to_thread(image_to_vlm_data_url, image_path)
-    async with httpx.AsyncClient(trust_env=True) as client:
-        ms_token = str(cfg.get("modelscope_token") or "").strip()
-        ms_vlm = str(cfg.get("modelscope_vlm_model") or "Qwen/Qwen2.5-VL-72B-Instruct").strip()
-        if ms_token and ms_vlm:
-            try:
-                text = await _call_vlm_prompt(
-                    client, MODELSCOPE_CHAT_URL, ms_token, ms_vlm, data_url, prompt,
-                    max_tokens=max_tokens, trim_limit=trim_limit,
-                )
-                return text, f"modelscope:{ms_vlm}"
-            except Exception as exc:
-                logger.warning("yueyue_paint: modelscope VLM failed (%s: %s)", type(exc).__name__, str(exc)[:120])
+    raw_order = cfg.get("vlm_provider_order")
+    order = [str(x).strip().lower() for x in raw_order if str(x).strip()] if isinstance(raw_order, list) else ["zhipu", "modelscope"]
+    if not order:
+        order = ["zhipu", "modelscope"]
+    vlm_timeout = float(cfg.get("vlm_timeout") or 25.0)
 
-        zp_key = str(cfg.get("zhipu_api_key") or "").strip()
-        zp_vlm = str(cfg.get("zhipu_vlm_model") or "glm-4v-flash").strip()
-        if zp_key and zp_vlm:
+    providers = {
+        "zhipu": (
+            ZHIPU_CHAT_URL,
+            str(cfg.get("zhipu_api_key") or "").strip(),
+            str(cfg.get("zhipu_vlm_model") or "glm-4v-flash").strip(),
+        ),
+        "modelscope": (
+            MODELSCOPE_CHAT_URL,
+            str(cfg.get("modelscope_token") or "").strip(),
+            str(cfg.get("modelscope_vlm_model") or "Qwen/Qwen2.5-VL-72B-Instruct").strip(),
+        ),
+    }
+
+    async with httpx.AsyncClient(trust_env=True) as client:
+        for name in order:
+            entry = providers.get(name)
+            if not entry:
+                continue
+            url, api_key, model = entry
+            if not (api_key and model):
+                continue
             try:
                 text = await _call_vlm_prompt(
-                    client, ZHIPU_CHAT_URL, zp_key, zp_vlm, data_url, prompt,
-                    max_tokens=max_tokens, trim_limit=trim_limit,
+                    client, url, api_key, model, data_url, prompt,
+                    max_tokens=max_tokens, trim_limit=trim_limit, timeout=vlm_timeout,
                 )
-                return text, f"zhipu:{zp_vlm}"
+                return text, f"{name}:{model}"
             except Exception as exc:
-                logger.warning("yueyue_paint: zhipu VLM failed (%s: %s)", type(exc).__name__, str(exc)[:120])
+                logger.warning("yueyue_paint: %s VLM failed (%s: %s)", name, type(exc).__name__, str(exc)[:160])
     return "", "unavailable"
 
 
@@ -653,6 +667,43 @@ def read_album_entries(cfg: dict[str, Any], limit: int = 5) -> list[dict[str, An
     rows = _read_jsonl(album_jsonl_path(cfg))
     n = max(1, min(15, int(limit)))
     return rows[-n:]
+
+
+def _album_jsonl_read_path(cfg: dict[str, Any]) -> Path:
+    album_dir = Path(str(cfg.get("album_dir") or DEFAULT_ALBUM_DIR))
+    return album_dir / "album.jsonl"
+
+
+def find_album_entries_by_title(cfg: dict[str, Any], title: str) -> list[dict[str, Any]]:
+    target = " ".join(str(title or "").split()).strip().casefold()
+    if not target:
+        return []
+    rows = _read_jsonl(_album_jsonl_read_path(cfg))
+    return [
+        r for r in rows
+        if " ".join(str(r.get("title") or "").split()).strip().casefold() == target
+    ]
+
+
+def format_recent_album_catalog(cfg: dict[str, Any], limit: int = 24) -> str:
+    rows = _read_jsonl(_album_jsonl_read_path(cfg))
+    if not rows:
+        return "（画册还是空的）"
+    try:
+        n = max(1, min(60, int(limit)))
+    except (TypeError, ValueError):
+        n = 24
+    recent = rows[-n:]
+    items: list[str] = []
+    for r in reversed(recent):
+        ts = str(r.get("timestamp") or "")
+        mmdd = ts[5:10] if len(ts) >= 10 and ts[4] == "-" else ts[:10]
+        title = " ".join(str(r.get("title") or "无题").split()).strip()[:40] or "无题"
+        items.append(f"{mmdd}《{title}》" if mmdd else f"《{title}》")
+    total = len(rows)
+    shown = len(items)
+    head = f"共{total}张，最近{shown}张（新→旧）：" if total > shown else f"共{total}张（新→旧）："
+    return head + "、".join(items)
 
 
 def materials_jsonl_path(cfg: dict[str, Any]) -> Path:

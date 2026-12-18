@@ -76,6 +76,8 @@ class House:
         self.lock=asyncio.Lock()
         self.last=None
         self.preview=None
+        self.refreshed=0
+        self.finished={}  # 仅本进程的近期动作回执，避免把任务消失当作完成。
     async def _close_worker(self):
         p,self.process=self.process,None
         if p:
@@ -128,6 +130,19 @@ class House:
             if live:live()
             revision=self.revision+int(bool(r["events"]) or (op!="state" and "error" not in r["result"]))
             home=r["home"];home["revision"]=revision
+            care=r["garden"].get("care") or {}
+            task=care.get("task") or {}
+            choices=[]
+            for entry in home["life"].pop("gardenOptions",[]):
+                when=entry.get("createdAt",0)
+                try: stamp=datetime.fromtimestamp(when/1000).strftime("%Y-%m-%d %H:%M:%S") if when else "时间未知"
+                except (ValueError,OSError,OverflowError):stamp="时间未知"
+                choices.append({"编号":entry["id"],"内容":entry["action"],"安排时间":stamp,
+                                "事项核对":entry.get("why") or "事项仍适用，能否出发另看身体和手头安排"})
+            home["life"]["gardenStatus"]={"自主照料暂缓原因":home["life"].get("gardenWait") or "",
+                "进行中":bool(task),"进行中编号":task.get("id"),"阶段":task.get("phase"),"待选安排":choices,
+                "事项":(task.get("action") or {}).get("type") if isinstance(task.get("action"),dict) else None,
+                "排队":len(care.get("queue") or []),"待选说明":"未出发，可选一件、暂时放下或按编号放弃" if care.get("queue") else "没有待选旧安排","自主照料":care.get("autoEnabled")}
             res=dict(home=home,garden=r["garden"],**r["result"])
             res["ok"]="error" not in res
             if r["events"] or rid or self.raw is None or moment-self.checkpoint>=45000 or revision!=self.revision:
@@ -140,6 +155,10 @@ class House:
                         (rid,signature,self.log.box({k:v for k,v in res.items() if k not in ("home","garden")} | {"revision":revision})))
                 self.checkpoint=moment
             self.raw,self.revision,self.last=r["state"],revision,res
+            self.refreshed=time.monotonic()
+            for scope,stage,reason in r.get("finished",()):
+                self.finished[scope]=(stage,reason)
+                if len(self.finished)>32:self.finished.pop(next(iter(self.finished)))
             return res
     async def sample(self):
         async with self.lock:
@@ -147,21 +166,58 @@ class House:
                 r=await self._compute({"op":"state","now":int(time.time()*1000),"botName":IDS.bot_name,"ownerName":IDS.owner_name})
                 self.preview={"home":dict(r["home"],unlocked=False),"garden":r["garden"]}
             return self.preview
+    @staticmethod
+    def current_life(home):
+        h,l,b=home["her"],home["life"],home["body"]
+        words=b.get("words") or {}
+        sleep=("已睡着" if h.get("asleep") is True else "准备睡觉" if h.get("sleepPending") is True
+               else "清醒" if h.get("asleep") is False and h.get("sleepPending") is False else "未知")
+        def measure(key):
+            value=b.get(key)
+            if not isinstance(value,(float,int)) or not 0<=value<=1:return "未知"
+            return f"{value:.0%} {words.get(key,'')}".strip()
+        garden=l.get("gardenStatus") or {}
+        task=l.get("work") or (l.get("clip") or {}).get("label")
+        using=l.get("workPhase")=="using"
+        holding=[]
+        if (l.get("cupOwner")=="pet" if l.get("cupOwner") else (bool(l.get("cup")) and l.get("cup") not in (IDS.owner_name,"主人"))):holding.append(l.get("drinkLabel") or "杯子")
+        if l.get("snack"):holding.append(l.get("snackDesc") or l.get("snackLabel") or "零食")
+        moving=bool(h.get("walking"))
+        pending=bool(task or moving or h.get("sleepPending") or garden.get("进行中")
+                     or l.get("drinking") or l.get("eating") or l.get("kettle")=="boiling")
+        lamp=(home.get("env") or {}).get("lamp")
+        return {"睡眠":sleep,"精力":measure("energy"),"身体不适":measure("pain"),
+                "活动影响":{True:"目前不能走动",False:"身体没有限制走动"}.get(h.get("immobile"),"未知"),
+                "饥饿":measure("hunger"),"口渴":measure("thirst"),"如厕需求":measure("bladder"),"所在":room_label(h),
+                "当前动作":h.get("activity") or "未知","尚未结束":pending,"手头安排":task or "无",
+                "动作阶段":{"arriving":"在路上","using":"正在使用"}.get(l.get("workPhase"),l.get("workPhase") or "无"),
+                "当前阶段剩余秒":round(l.get("workLeftMs",0)/1000,1),
+                "手里":holding or ["空手"],"在喝":l.get("drinking") or (using and h.get("kind")=="drink"),"在吃":l.get("eating") or (using and h.get("kind")=="eat"),
+                "床头水":{True:"有半杯",False:"已喝完"}.get(h.get("bedsideWater"),"未知"),
+                "水壶":{"empty":"空","boiling":"正在加热","boiled":"水已烧开"}.get(l.get("kettle"),"未知"),
+                "烧水剩余秒":l.get("remaining"),"杯中饮品":l.get("drinkLabel") or "无",
+                "饮品温度":l.get("temperature") or "未知","房间灯":{True:"开",False:"关"}.get(lamp,"未知"),
+                "鲸鱼灯":{True:"开",False:"关"}.get(l.get("whaleLamp"),"未知"),
+                "菜园":garden,"其他活动":l.get("external") or "无","还在走":moving,
+                "预计抵达秒":round(h.get("etaMs",0)/1000,1) if moving else 0}
+
     def overview(self,home):
         h,l=home["her"],home["life"]
         cup_desc=(l["cup"]+"捧着"+(l.get("drinkLabel") or (l["temperature"]+"茶"))) if l["cup"] else "空杯"
         pantry=l.get("pantry") or {}
-        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖"}
+        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）"}
         stock={names.get(k,k):v for k,v in pantry.items()} if pantry else {}
         return {"位置":h["pos"],"所在":room_label(h),"姿势":h["pose"],"当前动作":h["activity"],
                 "还在走":h["walking"],"预计抵达秒":round(h["etaMs"]/1000,1),"手头安排":l["work"],
                 "当前穿着":l.get("outfitLabel") or "蓝白女仆裙",
-                "衣柜衣服":[f"{o['id']}({o['label']})" for o in (l.get("outfits") or [])] or ["default(蓝白女仆裙)","claude_hoodie(小黄花卫衣套)"],
+                "衣柜衣服":[f"{o['id']}({o['label']})" for o in (l.get("outfits") or [])] or ["default(蓝白女仆裙)","claude_hoodie(小黄花卫衣套)","snow_whale(雪落鲸背（冬夜暖光）)","song_whale(春和景明-百褶藏鲸)"],
                 "水壶":{"empty":"空","boiling":"正在加热","boiled":"水已烧开"}[l["kettle"]],
                 "还有几秒烧开":l["remaining"],"杯子状态":cup_desc,"茶杯在谁手里":l["cup"] or "空杯",
                 "杯中饮品":{"cocoa":"热可可","tea":"茶"}.get(l.get("drink"),"无"),"茶温":l["temperature"],
-                "手里零食":l.get("snackLabel") or "无","零食柜库存":stock,
+                "手里零食":l.get("snackDesc") or l.get("snackLabel") or "无","零食柜库存":stock,
                 "鲸鱼灯":"开" if l["whaleLamp"] else "关","真实活动":l["external"],
+                **self.current_life(home),
+                "家具用法（use 的 target）":l.get("uses",{}),
                 "家具":{room:"/".join(spots) for room,spots in home["layout"]["spots"].items()}}
 def room_label(h):
     return ("前往" if h["walking"] else "")+h["roomName"]+" · "+h["spotLabel"]

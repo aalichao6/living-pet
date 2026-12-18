@@ -1,5 +1,7 @@
+import {NODES,EDGES,safePoint,neighbors,straight} from '../public/walkways.js';
+import {anchors} from '../public/home-layout.js';
 import {lowerRooms,lowerSpots,floorLevel} from '../public/lower-layout.js';
-// living-pet 房间 —— 服务端「事实层 + 行为层」。
+// living-pet Room —— 服务端「事实层 + 行为层」。
 //
 // 设计边界（与《给陪伴角色做一个家》对齐）：
 //   · 事实层：需求、睡眠、病痛、房间/站位、事件日志。唯一事实源，页面与提示词都只读它。
@@ -38,7 +40,7 @@ export const HOME_LAYOUT = Object.freeze({
     { id: 'balcony', name: '阳台', bounds: [0, 7.6, 8.2, 9.0] },
     { id: 'foyer', name: '玄关', bounds: [0, 5.2, 1.4, 7.2] },
     { id: 'garden', name: '菜园', bounds: [-1.05, -7.55, 13.15, -0.25] },
-    { id: 'yard', name: '屋外小径', bounds: [-1.05, -0.25, -0.2, 7] }
+    { id: 'yard', name: '屋外小径', bounds: [-1.05, -0.25, 0, 7] }
   ],
   // spot：pos 是脚底落点；pose 决定立绘高度/动作；facing 是朝向（度，0=北，90=东）。
   spots: {
@@ -47,38 +49,38 @@ export const HOME_LAYOUT = Object.freeze({
       fridge: { pos: [1.5, 2.7], pose: 'stand', facing: -90, label: '冰箱前', access: 'k_fridge' },
       sink: { pos: [1.3, 1.45], pose: 'stand', facing: 0, label: '水槽前', access: 'k_sink' },
       stove: { pos: [2.85, 1.45], pose: 'stand', facing: 0, label: '灶台前', access: 'kitchen' },
-      snack: { pos: [3.85, 1.45], pose: 'stand', facing: 0, label: '零食柜前', access: 'k_snack' },
-      dining: { pos: [2.1, 5.9], pose: 'sit', facing: 0, label: '餐桌边', access: 'dining_s', elev: 0.44 }
+      snack: { ...anchors['kitchen/snack'], label: '零食柜前', access: 'k_snack' },
+      dining: { ...anchors['kitchen/dining'], label: '餐桌边', access: 'dining_s' }
     },
     living: {
-      sofa: { pos: [6.3, 5.12], pose: 'sit', facing: 0, label: '沙发上', access: 'living_sofa', elev: 0.4 },
-      water: { pos: [4.95, 4.6], pose: 'stand', facing: -90, label: '饮水机旁', access: 'living_water' },
-      shelf: { pos: [7.85, 1.75], pose: 'stand', facing: 90, label: '书架前', access: 'living_n' },
+      sofa: { ...anchors['living/sofa'], label: '沙发上', access: 'living_sofa' },
+      water: { ...anchors['living/water'], label: '饮水机旁', access: 'living_water' },
+      shelf: { ...anchors['living/shelf'], label: '书架前', access: 'living_n' },
       rug: { pos: [5.4, 2.7], pose: 'sit', facing: 180, label: '地毯上', access: 'living_n', elev: 0.02 },
-      tv: { pos: [6.3, 3.2], pose: 'sit', facing: 0, label: '电视前', access: 'living_n', elev: 0.02 }
+      tv: { ...anchors['living/tv'], label: '电视前', access: 'living_n' }
     },
     her_room: {
-      bed: { pos: [11.4, 1.32], pose: 'lie', facing: 180, label: '床上', access: 'beside', elev: 0.52 },
-      bedside: { pos: [10.1, 1.55], pose: 'stand', facing: 90, label: '床边', access: 'beside' },
-      desk: { pos: [9.5, 3.15], pose: 'sit', facing: -90, label: '书桌前', access: 'desk', elev: 0.44 },
-      wardrobe: { pos: [12.1, 3.45], pose: 'stand', facing: 0, label: '衣柜前', access: 'wardrobe' },
-      window: { pos: [12.55, 2.75], pose: 'stand', facing: 90, label: '窗边', access: 'window_n' }
+      bed: { ...anchors['her_room/bed'], label: '床上', access: 'beside' },
+      bedside: { ...anchors['her_room/bedside'], label: '床边', access: 'beside' },
+      desk: { ...anchors['her_room/desk'], label: '书桌前', access: 'desk' },
+      wardrobe: { ...anchors['her_room/wardrobe'], label: '衣柜前', access: 'wardrobe' },
+      window: { ...anchors['her_room/window'], label: '窗边', access: 'window_n' }
     },
     corridor: {
-      gallery: { pos: [9.8, 4.68], pose: 'stand', facing: 0, label: '画廊墙前', access: 'corridor_door' }
+      gallery: { ...anchors['corridor/gallery'], label: '画廊墙前', access: 'corridor_door' }
     },
     bathroom: {
-      sink: { pos: [12.0, 6.45], pose: 'stand', facing: 90, label: '洗手台前', access: 'bath_vanity' },
-      toilet: { pos: [11.9, 6.2], pose: 'sit', facing: -90, label: '马桶边', access: 'bath_toilet', elev: 0.4 },
-      shower: { pos: [11.5, 7.1], pose: 'stand', facing: 180, label: '淋浴间', access: 'bath_shower' }
+      sink: { ...anchors['bathroom/sink'], label: '洗手台前', access: 'bath_vanity' },
+      toilet: { ...anchors['bathroom/toilet'], label: '马桶边', access: 'bath_toilet' },
+      shower: { ...anchors['bathroom/shower'], label: '淋浴间', access: 'bath_shower' }
     },
     laundry: {
-      washer: { pos: [9.7, 6.5], pose: 'stand', facing: 90, label: '洗衣机前', access: 'laundry' }
+      washer: { ...anchors['laundry/washer'], label: '洗衣机前', access: 'laundry' }
     },
     balcony: {
-      rail: { pos: [3.0, 8.45], pose: 'stand', facing: 180, label: '观景窗边', access: 'bal_w' },
-      chair: { pos: [7.6, 8.4], pose: 'sit', facing: 180, label: '躺椅上', access: 'bal_e', elev: 0.36 },
-      plant: { pos: [1.2, 8.2], pose: 'stand', facing: 90, label: '花盆边', access: 'bal_w' }
+      rail: { ...anchors['balcony/rail'], label: '观景窗边', access: 'bal_w' },
+      chair: { ...anchors['balcony/chair'], label: '躺椅上', access: 'bal_e' },
+      plant: { ...anchors['balcony/plant'], label: '花盆边', access: 'bal_w' }
     },
     garden: {
       gate: { pos: [.72, -3.6], pose: 'stand', facing: 90, label: '菜园门口', access: 'g_gate' },
@@ -113,34 +115,10 @@ export function roomAtPoint(pos) {
   return best;
 }
 
-/** 点击落点：限制在家里、房间内、离墙留 0.22m；不在任何房间返回 null。 */
-export function normalizeFreePoint(raw, { preserveOutdoor = false } = {}) {
+/** 点击落点：与手动拖放共用避让位置；不在任何房间返回 null。 */
+export function normalizeFreePoint(raw) {
   if (!Array.isArray(raw) || raw.length < 2) return null;
-  const x = Number(raw[0]);
-  const z = Number(raw[1]);
-  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-  const room = roomAtPoint([x, z]);
-  if (!room) return null;
-  // 点击移动仍吸附到菜园安全路点；鼠标拖拽（preserveOutdoor）保留连续落点，
-  // 否则从鼠标抬起的位置跳到最近菜畦，观感会一顿一顿的。
-  if (room.id === 'garden' || room.id === 'yard') {
-    if (!preserveOutdoor) {
-      const node = nearestNodeInRoom([x, z], room.id);
-      return node.pos.slice();
-    }
-    const [x0, z0, x1, z1] = room.bounds;
-    const pad = 0.18;
-    return [
-      Math.min(x1 - pad, Math.max(x0 + pad, x)),
-      Math.min(z1 - pad, Math.max(z0 + pad, z))
-    ];
-  }
-  const [x0, z0, x1, z1] = room.bounds;
-  const pad = 0.22;
-  return [
-    Math.min(x1 - pad, Math.max(x0 + pad, x)),
-    Math.min(z1 - pad, Math.max(z0 + pad, z))
-  ];
+  return safePoint([Number(raw[0]),Number(raw[1])], HOME_LAYOUT.rooms);
 }
 
 /** 目标点所在房间里最近的路点，避免最后一段穿到别的房间。 */
@@ -184,85 +162,6 @@ function freeTargetFor(pos, state, now) {
   };
 }
 
-
-// 预置路点：房间内的合法落点 + 门口。移动=沿这些点走直线，不做寻路、不用物理。
-const NODES = Object.freeze({
-  yard_door: [-.65, 6.25],
-  yard_mid: [-.65, 3],
-  yard_gate: [-.65, -3.6],
-  g_gate: [.72, -3.6],
-  g_front: [.72, -.9],
-  g_back: [.72, -6.35],
-  g_shop: [2, -6.35],
-  g_market: [4.7, -6.35],
-  g_compost: [11.42, -6.35],
-  ...Object.fromEntries(Array.from({length:8}, (_,i)=>[`g_plot${i}`, [[2,4.7,7.4,10.1][i % 4],i<4?-.9:-3.6]])),
-  foyer: [0.95, 6.25],
-  shoe: [0.85, 5.4],
-  dining_s: [2.1, 6.3],
-  dining_w: [0.9, 6.0],
-  dining_wm: [0.9, 4.2],
-  kitchen: [2.1, 2.6],
-  k_sink: [1.3, 1.45],
-  k_fridge: [1.5, 2.7],
-  k_snack: [3.85, 1.45],
-  living_w: [4.9, 5.9],
-  living_wm: [4.9, 4.1],
-  living_water: [5.0, 4.6],
-  living_n: [6.3, 1.5],
-  living_e: [7.9, 3.9],
-  living_gate: [7.9, 4.9],
-  living_sofa: [7.5, 5.15],
-  living_sw: [4.9, 6.7],
-  living_se: [7.9, 6.9],
-  gate: [8.55, 5.0],
-  corridor: [9.2, 5.0],
-  corridor_e: [12.3, 5.0],
-  corridor_door: [9.15, 4.75],
-  bedroom_in: [9.15, 4.05],
-  bedroom_c: [10.4, 2.7],
-  beside: [10.1, 1.55],
-  desk: [9.5, 3.15],
-  wardrobe: [12.1, 3.4],
-  window_n: [12.55, 2.75],
-  bath_out: [12.35, 5.4],
-  bath_in: [12.35, 5.95],
-  bath_c: [11.8, 6.55],
-  bath_vanity: [12.0, 6.45],
-  bath_toilet: [11.9, 6.2],
-  bath_shower: [11.5, 7.1],
-  laundry: [9.7, 6.5],
-  bal_door_in: [6.3, 7.25],
-  bal_door_out: [6.3, 7.9],
-  bal_c: [6.0, 8.4],
-  bal_w: [3.0, 8.4],
-  bal_e: [7.6, 8.4],
-  deep_top:[3.62,8.84], deep_landing:[3.62,13.03], deep_door:[4.42,13.03], deep_window:[8.25,9.94], deep_bench:[10.92,11.4]
-});
-
-// 每条边都是「同一房间内直线可达」或「穿过门洞」。不写穿墙的捷径。
-const EDGES = Object.freeze([
-  ['bal_w','deep_top'], ['deep_top','deep_landing'], ['deep_landing','deep_door'], ['deep_door','deep_window'], ['deep_window','deep_bench'],
-  ['foyer','yard_door'], ['yard_door','yard_mid'], ['yard_mid','yard_gate'], ['yard_gate','g_gate'],
-  ['g_gate','g_front'], ['g_gate','g_back'], ['g_back','g_shop'], ['g_shop','g_market'], ['g_market','g_compost'],
-  ['g_front','g_plot0'], ['g_plot0','g_plot1'], ['g_plot1','g_plot2'], ['g_plot2','g_plot3'],
-  ['g_gate','g_plot4'], ['g_plot4','g_plot5'], ['g_plot5','g_plot6'], ['g_plot6','g_plot7'],
-  ['foyer', 'shoe'], ['foyer', 'dining_s'], ['dining_s', 'dining_w'], ['dining_w', 'dining_wm'],
-  ['dining_wm', 'kitchen'], ['kitchen', 'k_sink'], ['kitchen', 'k_fridge'], ['kitchen', 'k_snack'], ['k_snack', 'living_n'],
-  ['kitchen', 'living_w'], ['dining_s', 'living_w'],
-  ['living_w', 'living_wm'], ['living_w', 'living_sw'], ['living_wm', 'living_n'],
-  ['living_n', 'living_e'], ['living_n', 'living_sofa'],
-  ['living_e', 'living_gate'], ['living_gate', 'living_se'], ['living_se', 'living_sw'],
-  ['living_sofa', 'living_gate'], ['living_wm', 'living_water'],
-  ['living_gate', 'gate'], ['gate', 'corridor'],
-  ['living_sw', 'bal_door_in'], ['living_se', 'bal_door_in'],
-  ['bal_door_in', 'bal_door_out'], ['bal_door_out', 'bal_c'], ['bal_c', 'bal_w'], ['bal_c', 'bal_e'],
-  ['corridor', 'corridor_door'], ['corridor_door', 'bedroom_in'], ['bedroom_in', 'bedroom_c'],
-  ['bedroom_c', 'beside'], ['bedroom_c', 'desk'], ['bedroom_c', 'wardrobe'], ['bedroom_c', 'window_n'],
-  ['corridor', 'corridor_e'], ['corridor_e', 'bath_out'], ['bath_out', 'bath_in'], ['bath_in', 'bath_c'],
-  ['bath_c', 'bath_vanity'], ['bath_c', 'bath_toilet'], ['bath_c', 'bath_shower'],
-  ['corridor', 'laundry']
-]);
 
 const ADJ = new Map();
 for (const [a, b] of EDGES) {
@@ -364,8 +263,10 @@ export function needsWords(needs) {
   const hunger = clamp01(needs?.hunger);
   const thirst = clamp01(needs?.thirst);
   const energy = clamp01(needs?.energy);
+  const bladder = clamp01(needs?.bladder);
   const pain = clamp01(needs?.pain);
   return {
+    bladder: bladder < .4 ? '暂时没有感觉' : bladder < .7 ? '有点想去洗手间' : bladder < .93 ? '想去洗手间' : '感觉很急',
     hunger: hunger < 0.25 ? '不饿' : hunger < 0.5 ? '有点想吃东西' : hunger < 0.72 ? '饿了' : hunger < 0.9 ? '很饿' : '饿得不行',
     thirst: thirst < 0.25 ? '不渴' : thirst < 0.5 ? '有点渴' : thirst < 0.72 ? '渴了' : thirst < 0.9 ? '很渴' : '渴得嗓子发干',
     energy: energy > 0.75 ? '精神不错' : energy > 0.5 ? '还行' : energy > 0.3 ? '有点累' : energy > 0.12 ? '很困' : '快撑不住了',
@@ -422,7 +323,7 @@ export function emptyHomeState(now = Date.now()) {
     room: 'living',
     spot: 'sofa',
     pose: 'sit',
-    elev: 0.4,
+    elev: anchors['living/sofa'].elev,
     facing: 0,
     kind: 'idle',
     activity: '窝在沙发上发呆',
@@ -507,7 +408,7 @@ export function normalizeHomeState(raw, now = Date.now()) {
   };
   out.asleep = raw.asleep === true;
   // 已经落地的自由点必须保留，否则拖拽放下后一读档就又吸回菜畦。
-  out.freePos = normalizeFreePoint(raw.freePos, { preserveOutdoor: true });
+  out.freePos = normalizeFreePoint(raw.freePos);
   if (out.spot === 'free' && out.freePos) {
     const r = roomAtPoint(out.freePos);
     if (r) out.room = r.id;
@@ -636,81 +537,11 @@ export function nearestNode(pos) {
   return { id: best, pos: NODES[best], distance: bestD };
 }
 
-/** Dijkstra：图很小（40 个点），用不着 A*，也保证结果是预置路点。 */
-export function graphPath(fromId, toId) {
-  if (!NODES[fromId] || !NODES[toId]) return null;
-  if (fromId === toId) return [NODES[fromId]];
-  const dist = new Map([[fromId, 0]]);
-  const prev = new Map();
-  const open = [[0, fromId]];
-  const seen = new Set();
-  while (open.length) {
-    open.sort((a, b) => a[0] - b[0]);
-    const [d, id] = open.shift();
-    if (seen.has(id)) continue;
-    seen.add(id);
-    if (id === toId) break;
-    for (const [next, w] of ADJ.get(id) || []) {
-      const nd = d + w;
-      if (nd < (dist.get(next) ?? Infinity)) {
-        dist.set(next, nd);
-        prev.set(next, id);
-        open.push([nd, next]);
-      }
-    }
-  }
-  if (!dist.has(toId)) return null;
-  const out = [];
-  let cur = toId;
-  while (cur) { out.push(NODES[cur]); cur = prev.get(cur); }
-  return out.reverse();
+export function graphPath(fromId,toId) {
+  if (!Object.hasOwn(NODES,fromId) || !Object.hasOwn(NODES,toId)) return null;
+  return dijkstraPath(NODES,ADJ,fromId,toId)?.map(k=>NODES[k].slice()) ?? null;
 }
 
-// 大件家具的近似禁行区：只用于同房间直达边的碰撞检查，不改变站位。
-// 这是“地图建模”的保守近似；小摆件不参与，避免把路网打得太碎。
-const NAV_KEEPOUT = Object.freeze([
-  { room: 'living', rect: [5.15, 0.05, 7.45, 0.90] },   // 电视柜
-  { room: 'living', rect: [5.15, 4.55, 7.45, 5.90] },   // 沙发
-  { room: 'living', rect: [5.40, 2.85, 7.20, 3.95] },   // 茶几
-  { room: 'living', rect: [7.45, 0.75, 8.30, 2.95] },   // 书架
-  { room: 'kitchen', rect: [0.15, 0.10, 1.15, 3.35] },  // 西侧橱柜
-  { room: 'kitchen', rect: [3.35, 0.10, 4.10, 3.35] },  // 东侧橱柜
-  { room: 'dining', rect: [1.20, 4.30, 3.00, 5.50] },   // 餐桌+椅
-  { room: 'her_room', rect: [10.15, 0.20, 12.55, 2.40] }, // 床
-  { room: 'her_room', rect: [8.85, 2.60, 10.15, 3.75] },  // 书桌
-  { room: 'her_room', rect: [11.30, 3.00, 12.90, 3.95] }, // 衣柜
-  { room: 'bathroom', rect: [11.15, 5.95, 12.85, 7.05] }, // 洗手台
-  { room: 'bathroom', rect: [10.80, 6.70, 12.45, 7.85] }, // 淋浴
-  { room: 'laundry', rect: [9.05, 6.00, 10.35, 7.15] },   // 洗衣机
-  { room: 'balcony', rect: [1.00, 7.90, 4.60, 9.00] }     // 栏杆/花盆
-]);
-
-function pointInRect(p, rect) {
-  return p[0] >= rect[0] && p[0] <= rect[2] && p[1] >= rect[1] && p[1] <= rect[3];
-}
-function segmentHitsRect(a, b, rect, pad = 0.08) {
-  const x0 = rect[0] - pad, z0 = rect[1] - pad, x1 = rect[2] + pad, z1 = rect[3] + pad;
-  // Liang–Barsky：线段与轴对齐矩形的相交测试。
-  let t0 = 0, t1 = 1;
-  const dx = b[0] - a[0], dz = b[1] - a[1];
-  for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dz, a[1] - z0], [dz, z1 - a[1]]]) {
-    if (Math.abs(p) < 1e-9) { if (q < 0) return false; continue; }
-    const r = q / p;
-    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
-    else { if (r < t0) return false; if (r < t1) t1 = r; }
-  }
-  return t0 <= t1;
-}
-function segmentClear(a, b, roomId) {
-  if (!roomId) return false;
-  for (const item of NAV_KEEPOUT) {
-    if (item.room !== roomId) continue;
-    // 起点/终点本来就在家具上（沙发、床等）时，允许它离场，不把自己锁死。
-    if (pointInRect(a, item.rect) || pointInRect(b, item.rect)) continue;
-    if (segmentHitsRect(a, b, item.rect)) return false;
-  }
-  return true;
-}
 function dijkstraPath(nodeMap, edgeMap, startId, endId) {
   if (!nodeMap[startId] || !nodeMap[endId]) return null;
   if (startId === endId) return [startId];
@@ -738,90 +569,31 @@ function dijkstraPath(nodeMap, edgeMap, startId, endId) {
   return out.reverse();
 }
 
-/** 动态地图路由：同房间可见节点直达，跨房间仍走门洞图。 */
+// Cross floors and exterior walls only at the explicit stair and doorway links.
 export function buildMapRoute(from, target, now, speed = 0.55) {
-  if (!Array.isArray(from) || from.length < 2) return null;
-  const toPos = Array.isArray(target.pos) ? target.pos : spotOf(target.room, target.spot)?.pos;
-  if (!Array.isArray(toPos)) return null;
-  const fromRoom = roomAtPoint(from);
-  const toRoom = roomAtPoint(toPos);
-  if (!fromRoom || !toRoom) return null;
-  const nodeMap = {};
-  const edgeMap = new Map();
-  const addNode = (id, pos) => { nodeMap[id] = pos; if (!edgeMap.has(id)) edgeMap.set(id, []); };
-  const addEdge = (a, b) => {
-    if (!nodeMap[a] || !nodeMap[b] || a === b) return;
-    const d = Math.hypot(nodeMap[a][0] - nodeMap[b][0], nodeMap[a][1] - nodeMap[b][1]);
-    edgeMap.get(a).push([b, d]); edgeMap.get(b).push([a, d]);
-  };
-  for (const [id, p] of Object.entries(NODES)) addNode(id, p);
-  const fromId = '__from__', toId = '__to__';
-  addNode(fromId, from); addNode(toId, toPos);
-  // 原有门洞图
-  for (const [id, list] of ADJ) for (const [next, w] of list) {
-    if (nodeMap[id] && nodeMap[next]) {
-      edgeMap.get(id).push([next, w]);
-      if (!edgeMap.get(next).some(([n]) => n === id)) edgeMap.get(next).push([id, w]);
+  const to=target?.pos || spotOf(target?.room,target?.spot)?.pos;
+  if (![from,to].every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))) return null;
+  const points=[from.slice()];
+  if (!straight(from,to)) {
+    const nodes={...NODES,start:from,end:to};
+    const edges=new Map(ADJ);
+    const src=neighbors(from), dest=neighbors(to);
+    if (!src.length || !dest.length) return null;
+    const dist=(p,k)=>Math.hypot(p[0]-NODES[k][0],p[1]-NODES[k][1]);
+    edges.set('start',src.map(k=>[k,dist(from,k)]));
+    for (const k of dest) edges.set(k,[...(edges.get(k)||[]),['end',dist(to,k)]]);
+    const path=dijkstraPath(nodes,edges,'start','end');
+    if (!path) return null;
+    for (const k of path.slice(1,-1)) {
+      if (dist(from,k)>1e-7 && dist(to,k)>1e-7) points.push(nodes[k].slice());
     }
   }
-  const outdoor = (room) => room.id === 'garden' || room.id === 'yard';
-  // 室外保持原来的菜畦/小径图：菜畦和围栏不是规则矩形，不能用室内可见性捷径。
-  if (outdoor(fromRoom)) addEdge(fromId, nearestNodeInRoom(from, fromRoom.id).id);
-  if (outdoor(toRoom)) addEdge(toId, nearestNodeInRoom(toPos, toRoom.id).id);
-  if (!outdoor(fromRoom) && !outdoor(toRoom)) {
-    // 同房间可见性捷径：只在同一个矩形房间内，避开大件家具。
-    const roomNodes = Object.entries(NODES).filter(([, p]) => roomAtPoint(p)?.id === fromRoom.id);
-    const targetNodes = Object.entries(NODES).filter(([, p]) => roomAtPoint(p)?.id === toRoom.id);
-    for (const [a] of roomNodes) {
-      if (segmentClear(from, nodeMap[a], fromRoom.id)) addEdge(fromId, a);
-      for (const [b] of roomNodes) {
-        if (a < b && segmentClear(nodeMap[a], nodeMap[b], fromRoom.id)) addEdge(a, b);
-      }
-    }
-    for (const [b] of targetNodes) {
-      if (segmentClear(nodeMap[b], toPos, toRoom.id)) addEdge(b, toId);
-      for (const [a] of targetNodes) {
-        if (a < b && segmentClear(nodeMap[a], nodeMap[b], toRoom.id)) addEdge(a, b);
-      }
-    }
-    // 同一房间直接可见时，允许不经过任何命名路点。
-    if (fromRoom.id === toRoom.id && segmentClear(from, toPos, fromRoom.id)) addEdge(fromId, toId);
-  } else {
-    // 一端在室外：室内/室外端点各接最近路点，跨房间仍然只走已有门洞图。
-    if (!outdoor(fromRoom)) {
-      const roomNodes = Object.entries(NODES).filter(([, p]) => roomAtPoint(p)?.id === fromRoom.id);
-      for (const [a] of roomNodes) if (segmentClear(from, nodeMap[a], fromRoom.id)) addEdge(fromId, a);
-    }
-    if (!outdoor(toRoom)) {
-      const targetNodes = Object.entries(NODES).filter(([, p]) => roomAtPoint(p)?.id === toRoom.id);
-      for (const [b] of targetNodes) if (segmentClear(nodeMap[b], toPos, toRoom.id)) addEdge(b, toId);
-    }
-  }
-  const ids = dijkstraPath(nodeMap, edgeMap, fromId, toId);
-  if (!ids) return null;
-  const points = ids.map((id) => nodeMap[id].slice());
-  const total = polylineLength(points);
-  return { points, departAt: now, arriveAt: now + Math.max(1, total / speed * 1000), speed, target };
+  points.push(to.slice());
+  return { points, departAt:now, arriveAt:now+Math.max(1,polylineLength(points)/speed*1000), speed, target };
 }
 
-/** 从当前点走到目标 spot：按地图可见性选最近路线。 */
-export function buildRoute(from, fromSpotDef, target, now, speed = 0.55) {
-  if (!Array.isArray(from) || from.length < 2) return null;
-  const toSpotDef = spotOf(target.room, target.spot);
-  const toPos = Array.isArray(target.pos) ? target.pos : toSpotDef?.pos;
-  if (!toPos) return null;
-  const mapped = buildMapRoute(from, { ...target, pos: toPos }, now, speed);
-  if (mapped) return mapped;
-  // 极端情况下（房间数据不完整）保底走原来的门洞图。
-  const startId = fromSpotDef?.access || nearestNode(from).id;
-  const endId = target.access || toSpotDef?.access || nearestNode(toPos).id;
-  const nodes = graphPath(startId, endId);
-  if (!nodes) return null;
-  const points = [from, ...nodes];
-  const end = toPos.slice();
-  if (Math.hypot(points.at(-1)[0] - end[0], points.at(-1)[1] - end[1]) > 0.04) points.push(end);
-  const total = polylineLength(points);
-  return { points, departAt: now, arriveAt: now + Math.max(1, total / speed * 1000), speed, target };
+export function buildRoute(from, _fromSpotDef, target, now, speed = 0.55) {
+  return buildMapRoute(from,target,now,speed);
 }
 
 export function polylineLength(points) {
@@ -859,22 +631,11 @@ export function currentPosition(state, now) {
 export function currentFacing(state, now) {
   if (state.route) {
     const pts = state.route.points;
-    const pos = positionOnRoute(state.route, now) || pts[0];
-    let best = null;
-    let bestD = Infinity;
-    for (let i = 1; i < pts.length; i += 1) {
-      const mx = (pts[i - 1][0] + pts[i][0]) / 2;
-      const mz = (pts[i - 1][1] + pts[i][1]) / 2;
-      const d = Math.hypot(mx - pos[0], mz - pos[1]);
-      if (d < bestD) {
-        bestD = d;
-        best = pts[i];
-      }
-    }
-    if (best) {
-      const dx = best[0] - pos[0];
-      const dz = best[1] - pos[1];
-      if (Math.hypot(dx, dz) > 0.01) return Math.atan2(dx, -dz) * 180 / Math.PI;
+    let left = Math.max(0,(now-state.route.departAt)*state.route.speed/1000);
+    for (let i=1;i<pts.length;i++) {
+      const dx=pts[i][0]-pts[i-1][0], dz=pts[i][1]-pts[i-1][1], d=Math.hypot(dx,dz);
+      if (d>1e-7 && (left<d || i===pts.length-1)) return Math.atan2(dx,-dz)*180/Math.PI;
+      left-=d;
     }
   }
   return Number(state.facing) || 0;
@@ -912,17 +673,8 @@ function setActivity(state, kind, activity, pose, elev, facing) {
 export function beginRoute(state, target, now, env = {}) {
   const speed = target.urgent ? 1.45 : 1.05;
   const fromPos = currentPosition(state, now);
-  const fromSpotDef = state.route ? null : (spotOf(state.room, state.spot) || (state.spot === 'free' ? { access: nearestNodeInRoom(fromPos, state.room).id, pos: fromPos } : null));
-  const route = buildRoute(fromPos, fromSpotDef, target, now, speed);
-  if (!route) {
-    // 同一站位：不造路线，直接摆好，让它进入停留。
-    state.room = target.room;
-    state.spot = target.spot;
-    if (target.spot === 'free' && Array.isArray(target.pos)) state.freePos = target.pos.slice();
-    setActivity(state, target.kind, target.actText, target.pose, target.elev, target.facing);
-    state.dwell = { until: now + Math.max(1, target.dwellMs || 0), target };
-    return;
-  }
+  const route = buildMapRoute(fromPos, target, now, speed);
+  if (!route) return false;
   state.route = route;
   state.room = target.room;
   state.spot = target.spot;
@@ -934,6 +686,7 @@ export function beginRoute(state, target, now, env = {}) {
   state.kind = 'walk';
   state.activity = target.walkText || `往${ROOM_NAMES[target.room] || '屋里'}走`;
   state.walking = true;
+  return true;
 }
 
 function arrive(state, now) {
@@ -958,13 +711,82 @@ function arrive(state, now) {
   state.dwell = { until: now + Math.max(0, Number(t.dwellMs) || 0), target: t };
 }
 
+// 受控房间只执行她选择的具体用途。走到家具和使用完成分别确认。
+export const FURNITURE_USES=Object.freeze({
+  "kitchen/fridge": "在冰箱边吃东西",
+  "kitchen/dining": "在餐桌吃饭",
+  "kitchen/sink": "在厨房接水喝",
+  "living/water": "在饮水机接水喝",
+  "living/sofa": "在沙发打盹",
+  "living/shelf": "看看书架",
+  "living/rug": "在地毯上伸展",
+  "her_room/bedside": "喝床头水",
+  "her_room/desk": "在书桌写写画画",
+  "her_room/window": "在卧室窗边看海",
+  "bathroom/toilet": "去洗手间",
+  "bathroom/sink": "刷牙洗脸",
+  "bathroom/shower": "洗澡",
+  "laundry/washer": "把衣服放进洗衣机",
+  "balcony/rail": "在栏杆旁吹风",
+  "balcony/plant": "看看盆栽",
+  "observatory/window": "在全景窗前看海",
+  "observatory/bench": "在海底长椅休息",
+  "corridor/gallery": "欣赏画廊",
+  "foyer/shoe": "整理鞋柜"
+});
+const useTrips={
+  'kitchen/fridge':TRIPS.eat, 'kitchen/sink':TRIPS.drink, 'kitchen/dining':TRIPS.dinner,
+  'living/sofa':TRIPS.nap, 'her_room/desk':TRIPS.desk, 'her_room/window':TRIPS.window,
+  'bathroom/sink':TRIPS.brush, 'bathroom/shower':TRIPS.shower,
+  'balcony/rail':TRIPS.balcony, 'laundry/washer':TRIPS.laundry
+};
+const quietUses={
+  'living/shelf':[20,'在书架前看看书脊','在书架前看了一会儿'],
+  'living/rug':[20,'在地毯上伸展','在地毯上伸了伸腰'],
+  'observatory/window':[28,'站在海底全景窗前看海','在海底全景窗前看了会儿海'],
+  'observatory/bench':[36,'在海底观景厅的长椅上歇脚','在海底观景厅长椅上歇了一会儿'],
+  'corridor/gallery':[20,'沿着画廊墙欣赏挂画','在画廊墙前看了一会儿'],
+  'balcony/plant':[16,'在花盆边看看叶子','看了看阳台的盆栽'],
+  'foyer/shoe':[18,'在鞋柜边整理鞋子','把鞋柜里的鞋摆整齐了']
+};
+export function directedTrip(name, now) {
+  if(name==='toilet'||name==='bathroom/toilet')return {...TRIPS.toilet(now),actText:'正在用洗手间'};
+  if(name==='living/water')return defaultArrival('living','water','drink','在饮水机旁接水喝',12000,'drink','drink','在饮水机旁接水喝完了');
+  if(name==='her_room/bedside'||name==='bed_sip')return defaultArrival('her_room',name==='bed_sip'?'bed':'bedside','drink','在喝床头的水',8000,'bedside','drink','喝完了床头的半杯水');
+  if(Object.hasOwn(useTrips,name)){
+    const t=useTrips[name](now);
+    if(name==='bathroom/shower')t.actText='正在冲澡';
+    if(name==='kitchen/fridge')t.actText='从冰箱拿了点吃的，正在吃';
+    if(name==='balcony/rail')t.eventText='在观景窗栏杆边吹了会儿风';
+    if(name==='her_room/desk')t.eventText='在书桌前随手写画了一会儿';
+    return t;
+  }
+  if(Object.hasOwn(quietUses,name)){
+    const [duration,act,done]=quietUses[name], [room,spot]=name.split('/');
+    return defaultArrival(room,spot,'idle',act,duration*1000,name==='observatory/bench'?'balcony':null,null,done);
+  }
+  return null;
+}
+export function completeTrip(state, name, now) {
+  const t=directedTrip(name,now);
+  if (!t || state.walking || state.asleep || state.sleepPending || state.room!==t.room || state.spot!==t.spot)return '';
+  if(t.effect==='bedside'){
+    if(!state.bedsideWater)return '';
+    state.bedsideWater=false;
+    state.needs.thirst=clamp01(state.needs.thirst-.32);
+  }
+  applyEffect(state,t,now,{directed:true});
+  state.kind='idle';
+  state.activity=t.eventText;
+  return state.activity;
+}
 function applyEffect(state, target, now, env) {
   const effect = target.effect;
   const n = state.needs;
   if (effect === 'drink') n.thirst = clamp01(n.thirst - 0.55);
   else if (effect === 'eat') n.hunger = clamp01(n.hunger - 0.52);
   else if (effect === 'snack') n.hunger = clamp01(n.hunger - 0.28);
-  else if (effect === 'toilet') n.bladder = clamp01(0.06);
+  else if (effect === 'toilet') n.bladder = Math.min(n.bladder,0.06);
   else if (effect === 'brush') n.energy = clamp01(n.energy + 0.06);
   else if (effect === 'shower') n.energy = clamp01(n.energy + 0.06);
   else if (effect === 'balcony') n.energy = clamp01(n.energy + 0.02);
@@ -1160,7 +982,7 @@ export function advanceHomeState(input, now = Date.now(), env = {}) {
   }
   if (state.asleep) {
     const inBed = state.room === 'her_room' && state.spot === 'bed';
-    if (hour >= 6.8 && hour < 10 && n.energy >= 0.5) {
+    if (!env.directed && hour >= 6.8 && hour < 10 && n.energy >= 0.5) {
       state.asleep = false;
       state.lamp = true;
       state.nextDecisionAt = now + 2 * MIN;
@@ -1176,7 +998,7 @@ export function advanceHomeState(input, now = Date.now(), env = {}) {
   }
 
   // 被动状态（疼到起不来）下的「求助」与床边水，不占用正常决策。
-  if (!state.asleep && immobile && state.room === 'her_room' && state.spot === 'bed') {
+  if (!env.directed && !state.asleep && immobile && state.room === 'her_room' && state.spot === 'bed') {
     if (!state.dwell && state.kind !== 'help' && state.kind !== 'sick') {
       setActivity(state, 'sick', '烧得厉害，裹着被子躺着', 'lie', 0.52, 180);
       changed = true;
@@ -1229,7 +1051,7 @@ export function advanceHomeState(input, now = Date.now(), env = {}) {
   }
   if (now < state.reactionUntil) return { state, changed };
 
-  // 鼠标指点：立即覆盖当前停留/路线（go 动作已经把 route 清掉，这里兜底）。
+  // 兼容之前保存的独立指点目标。
   if (state.freeTarget) {
     if (now > state.freeTarget.until) {
       state.freeTarget = null;
@@ -1256,7 +1078,7 @@ export function advanceHomeState(input, now = Date.now(), env = {}) {
     return { state, changed };
   }
 
-  if (immobile && !(state.room === 'her_room' && state.spot === 'bed')) {
+  if (!env.directed && immobile && !(state.room === 'her_room' && state.spot === 'bed')) {
     if (!state.route && !state.dwell) {
       beginRoute(state, { ...TRIPS.sickBed(now), urgent: true }, now, env);
       changed = true;
@@ -1397,28 +1219,20 @@ export function applyHomeAction(state, input = {}) {
     const p = normalizeFreePoint(input.pos);
     if (!p) return { state: s, changed: false, event: null };
     const from = currentPosition(s, now);
-    const fromRoom = roomAtPoint(from);
+    const target = freeTargetFor(p,s,now);
+    if(!target || !beginRoute(s,target,now))return {state:s,changed:false,event:null};
     s.command = null;
     s.sleepPending = false;
     s.reactionUntil = 0;
     s.dwell = null;
-    s.route = null;
-    s.walking = false;
-    s.freePos = normalizeFreePoint(from) || s.freePos || null;
-    s.room = fromRoom?.id || s.room;
-    s.spot = s.freePos ? 'free' : s.spot;
-    s.pose = 'stand';
-    s.elev = 0;
-    s.freeTarget = { pos: p, until: now + 5 * MIN };
+    s.freeTarget = null;
     s.nextDecisionAt = 0;
-    const dx = p[0] - from[0];
-    const dz = p[1] - from[1];
-    if (Math.hypot(dx, dz) > 0.2) s.facing = Math.atan2(dx, -dz) * 180 / Math.PI;
-    setActivity(s, 'walk', '往你指的地方走', 'stand', 0, s.facing);
+    const dx=p[0]-from[0],dz=p[1]-from[1];
+    if(Math.hypot(dx,dz)>.2)target.facing=Math.atan2(dx,-dz)*180/Math.PI;
     event = { type: 'go', text: '你指了一个地方' };
   } else if (action === 'place') {
     if (s.asleep) return { state: s, changed: false, event: null };
-    const p = normalizeFreePoint(input.pos, { preserveOutdoor: input.free === true });
+    const p = normalizeFreePoint(input.pos);
     if (!p) return { state: s, changed: false, event: null };
     const room = roomAtPoint(p);
     if (!room) return { state: s, changed: false, event: null };
@@ -1452,7 +1266,7 @@ export function applyHomeAction(state, input = {}) {
       setActivity(s, 'walk', '困了，往卧室走', 'stand', 0, s.facing);
     }
     if (inBed) emit(s, 'sleep', '关了灯，钻进被窝', now);
-    event = { type: 'sleep', text: '有人哄你睡觉' };
+    event = { type: 'sleep', text: input.selfDirected ? (inBed ? '自己躺下睡觉' : '自己决定去休息') : '有人哄你睡觉' };
   } else if (action === 'wake') {
     const wasSleepPending = s.sleepPending && !s.asleep;
     if (!s.asleep && !wasSleepPending) return { state: s, changed: false, event: null };
@@ -1464,17 +1278,18 @@ export function applyHomeAction(state, input = {}) {
       // 她还在去床的路上：叫住她，不要继续走到床上然后自动睡着。
       s.route = null;
       s.dwell = null;
-      setActivity(s, 'idle', '被叫住，停在原地', 'stand', 0, s.facing);
+      setActivity(s, 'idle', input.selfDirected ? '暂时不去睡了，停在原地' : '被叫住，停在原地', 'stand', 0, s.facing);
     } else {
-      setActivity(s, 'wake', '被叫醒，揉着眼睛赖床', 'lie', 0.52, 180);
+      setActivity(s, 'wake', input.selfDirected ? '自己醒了，揉着眼睛' : '被叫醒，揉着眼睛赖床', 'lie', 0.52, 180);
     }
     s.needs.energy = clamp01(s.needs.energy + 0.04);
-    emit(s, 'wake', '被叫醒，迷迷糊糊坐起来', now);
-    event = { type: 'wake', text: '有人把你叫醒了' };
+    const selfWake = wasSleepPending ? '自己决定暂时不睡' : '自己醒来了';
+    emit(s, 'wake', input.selfDirected ? selfWake : '被叫醒，迷迷糊糊坐起来', now);
+    event = { type: 'wake', text: input.selfDirected ? selfWake : '有人把你叫醒了' };
   } else if (action === 'lamp') {
     s.lamp = input.on !== undefined ? !!input.on : !s.lamp;
     if (s.asleep) s.lamp = false;
-    event = { type: 'lamp', text: s.lamp ? '有人帮你把灯打开了' : '有人帮你把灯关了' };
+    event = { type: 'lamp', text: input.selfDirected ? (s.lamp ? '自己打开了房间灯' : '房间灯已关') : (s.lamp ? '有人帮你把灯打开了' : '有人帮你把灯关了') };
     emit(s, 'lamp', event.text, now);
   } else if (action === 'command') {
     const room = String(input.room || '').trim();
@@ -1580,13 +1395,14 @@ export function homeView(state, now = Date.now(), env = {}) {
       pose: s.pose,
       pos: [Math.round(pos[0] * 1000) / 1000, Math.round(pos[1] * 1000) / 1000],
       facing: Math.round(currentFacing(s, now) * 10) / 10,
-      elev: floorLevel(pos[0],pos[1]) + (walking ? 0 : (s.elev || 0)),
+      elev: floorLevel(pos[0],pos[1]) + (walking ? 0 : (spot?.pose === s.pose ? spot.elev ?? 0 : s.elev || 0)),
       walking,
       runStyle,
       speed: s.route?.speed || 0,
       route: s.route ? s.route.points : [],
       etaMs: s.route ? Math.max(0, s.route.arriveAt - now) : 0,
       asleep,
+      sleepPending: s.sleepPending === true && !asleep,
       immobile: s.needs.pain >= 0.7,
       busy: !!s.dwell,
       gardenWork: s.dwell?.target?.gardenJobId ? { id: s.dwell.target.gardenJobId, type: s.dwell.target.gardenAction, plotId: s.dwell.target.gardenPlotId, phase: 'working', workUntil: s.dwell.until } : null,
@@ -1632,7 +1448,7 @@ function round(n) {
   return Math.round(clamp01(n) * 100) / 100;
 }
 
-/** 给 角色看的文字快照：只给形容词，不给数字。 */
+/** 给 QQ 角色看的文字快照：只给形容词，不给数字。 */
 export function buildHomePromptLine(state, options = {}) {
   const now = Number(options.now) || Date.now();
   const s = normalizeHomeState(state, now);

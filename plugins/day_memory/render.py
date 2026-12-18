@@ -85,7 +85,7 @@ def describe(rows, query):
     return end["text"]
 
 
-def select(rows, query, now):
+def select(rows, query, now, *, dedup_own_since=None):
     today = datetime.fromtimestamp(now, BEIJING).date()
     dates = set(re.findall(r"\b\d{4}-\d{2}-\d{2}\b", query))
     if "昨天" in query: dates.add((today-timedelta(days=1)).isoformat())
@@ -143,6 +143,8 @@ def select(rows, query, now):
         end = g[-1]
         bili = any(r["source"]=="bili" and r["tool"]=="browse" for r in g)
         source = "bili" if bili else end["source"]
+        if dedup_own_since is not None and source == "own" and g[0]["time"] >= dedup_own_since:
+            continue
         text = describe(g,query)
         if count>1:
             text += f"（同一目标{count}次）"
@@ -202,8 +204,8 @@ def entry_line(entry, date_format):
     return text
 
 
-def block(rows, query, now, nonce):
-    chosen, omitted = select(rows, query, now)
+def block(rows, query, now, nonce, *, dedup_own_since=None):
+    chosen, omitted = select(rows, query, now, dedup_own_since=dedup_own_since)
     if not chosen:
         return ""
     top = f"<<<day_memory:{day(now)}:{nonce}>>>"

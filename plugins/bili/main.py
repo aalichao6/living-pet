@@ -16,6 +16,7 @@ from astrbot.core.agent.message import TextPart
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.sources.aiocqhttp.aiocqhttp_message_event import AiocqhttpMessageEvent
 
+from data.plugins._pet_config import IDS
 from data.plugins._jingjing_access import hide_tools, owner_action
 from data.plugins._jingjing_clock import with_clock_prompt
 from data.plugins import _jingjing_short as short
@@ -131,8 +132,8 @@ def contact_result(result, kind, bvid=''):
         'uncertain': '发送结果待核对。请先在B站查看收件结果。',
         'risk_control': 'B站限制了这次发送，已停下。',
         'rejected': 'B站拒绝了这次发送。',
-        'credential_missing': f'B站登录已失效或缺少发送权限，请给{IDS.bot_name}的账号重新登录。',
-        'account_mismatch': f'当前B站登录身份和{IDS.bot_name}绑定的发件账号不一致，未发送。',
+        'credential_missing': 'B站登录已失效或缺少发送权限，请给角色账号重新登录。',
+        'account_mismatch': '当前B站登录身份和角色绑定的发件账号不一致，未发送。',
         'account_changed': '发送前检测到B站账号切换，未发送。',
         'binding_changed': '发送前检测到B站绑定变化，未发送。',
         'quiet_hours': '已到B站发送的休息时间，未发送。',
@@ -513,7 +514,7 @@ class Main(star.Star):
     @llm_tool(name='bili_explore')
     async def explore(self, event: AstrMessageEvent, action: str = 'start', topic: str = '',
                       source: str = '', mode: str = '') -> str:
-        """用你自己的B站账号逛首页、搜索、热门、关注动态、收藏或历史。可挑视频和番剧，实际播放才由官网播放器记录进度。start或play安排在这条QQ回复确认送出之后，也可以不选视频。
+        """用角色的B站账号逛首页、搜索、热门、关注动态、收藏或历史。可挑视频和番剧，实际播放才由官网播放器记录进度。start或play安排在这条QQ回复确认送出之后，也可以不选视频。
 
         status分开显示播放器和官网历史进度。stop立即停B站并取消待办。主人点播启动后可以继续聊天。continue续暂停的原轮，未看完的试播只补剩余时长。试看完成后，想看下去用 continue_watch，从同一账号、视频和分P核对过的位置接着播到片尾，等这条QQ回复确认送出才开始。主人明确让你从自己首页挑一条试播，系统会为这条QQ安排新轮。只想看简介、字幕或预览图时用read入口或bili_look。
         已选定BV时直接用play。若同一条QQ先安排了普通阅读，回复确认前也可以用play把本轮改成实播。以官网播放回执确认进度。
@@ -586,7 +587,7 @@ class Main(star.Star):
     @llm_tool(name='bili_action')
     async def account_action(self, event: AstrMessageEvent, action: str, target: str = '',
                              text: str = '', folder: str = '', coins: int = 1) -> str:
-        """用你自己的B站账号执行一项日常操作，以回执为准。评论、回复、私信和@分别用现有对应工具。超时先核对状态。
+        """用角色自己的B站账号执行一项日常操作，以回执为准。评论、回复、私信和@分别用现有对应工具。超时先核对状态。
 
         Args:
             action(string): like/unlike赞/取消赞，coin投币，triple三连，favorite/unfavorite收藏/取消收藏，folder新建收藏夹，later/unlater加入/移出稍后再看，follow/unfollow关注/取关，chase/unchase追番/取消，dislike当前首页卡片不感兴趣，danmaku发弹幕，dynamic文字动态，repost转发视频
@@ -804,7 +805,7 @@ class Main(star.Star):
 
     @llm_tool(name='bili_dm_owner')
     async def dm_owner(self, event: AstrMessageEvent, text: str) -> str:
-        """主人在QQ私聊让你发B站私信时使用。用绑定的B站账号发给主人绑定的收件号。回执前不能说已发送；待核对时先请主人看收件箱。
+        """主人在QQ私聊让你发B站私信时使用。用角色的B站账号发给主人绑定的账号。回执前不能说已发送；待核对时先请主人看收件箱。
 
         Args:
             text(string): 1–200字的私信纯文字，省略凭据和本地信息。收件账号由工具确定。
@@ -841,7 +842,7 @@ class Main(star.Star):
 
     @llm_tool(name='bili_inbox')
     async def read_inbox(self, event: AstrMessageEvent, kind: str = 'all', limit: int = 5) -> str:
-        """查看绑定账号的「回复我的」「@我的」和最近有来信的私信会话。展示发送人、来信内容、对方所回你的原话、是否已回及你之前的回复原话。你可以自行决定回复或略过，无需主人逐条同意；想先细看再决定，把编号交给 bili_inbox_reply 并将 text 留空。主人明确只查看或别回复时遵从本条要求。
+        """查看角色账号的「回复我的」「@我的」和最近有来信的私信会话。展示发送人、来信内容、对方所回你的原话、是否已回及你之前的回复原话。你可以自行决定回复或略过，无需主人逐条同意；想先细看再决定，把编号交给 bili_inbox_reply 并将 text 留空。主人明确只查看或别回复时遵从本条要求。
 
         Args:
             kind(string): all 同时查看（回复我的/@我的/私信），reply 只看回复我的，at 只看 @我的，dm 只看私信。
@@ -875,10 +876,13 @@ class Main(star.Star):
             } for x in items]
             choice = await request("从收件箱任选一条要细看的或略过（优先看未回复的），只返回含 ref 的 JSON 或空对象。"
                                    + json.dumps(options, ensure_ascii=False))
-            ref = parse_json(choice.completion_text or "").get("ref")
-            selected = next((x for x in items if x.ref == ref), None)
-            if selected is None:
+            selected_ref = parse_json(choice.completion_text or "")
+            if selected_ref == {}:
                 return None, ""
+            ref = selected_ref.get("ref")
+            selected = next((x for x in items if x.ref == ref), None)
+            if set(selected_ref) != {"ref"} or selected is None:
+                raise ModelOutputError('inbox_unknown_ref')
             items = [selected]
         materials = []
         for item in items:
@@ -975,30 +979,30 @@ class Main(star.Star):
 
     async def run_inbox_autonomous(self, event, kind='all'):
         if not owner_action(event, ('bili_check_inbox',)):
-            return {'status': 'idle', 'reason': '当前自主动作没有收件箱权限。'}
+            return {'status': 'idle', 'cause': 'guard', 'reason': '当前自主动作没有收件箱权限。'}
         activity = event.own_time
         generation = self.generation
         kinds = self._inbox_kinds(kind)
         if not kinds:
-            return {'status': 'idle', 'reason': '请选择要看的收件箱。'}
+            return {'status': 'idle', 'cause': 'technical', 'reason': '请选择要看的收件箱。'}
 
         def guard():
             return (generation == self.generation and not self.foreground and 8 <= now().hour < 23
                     and not activity.bili_blocked and activity.service.may_begin(activity.generation))
 
         if not guard():
-            return {'status': 'idle', 'reason': '本次自主查看已失效。'}
+            return {'status': 'idle', 'cause': 'waiting', 'reason': '本次自主查看已失效。'}
         results = await self.inbox.listing(kinds, READ_LIMIT)
         if not guard():
-            return {'status': 'idle', 'reason': '先停下来回复主人。'}
+            return {'status': 'idle', 'cause': 'foreground', 'reason': '先停下来回复主人。'}
         if not any(status == 'ok' for status, _ in results.values()):
-            return {'status': 'idle', 'reason': '这次没取得B站收件箱数据。'}
+            return {'status': 'idle', 'cause': 'technical', 'reason': '这次没取得B站收件箱数据。'}
         started_at = (self.inbox.ledger or {}).get('started_at', 0)
         choices = [item for status, rows in results.values() if status == 'ok'
                    for item in rows if item.preview and item.at >= started_at and self.inbox.can_choose(item)]
         choices.sort(key=lambda item: (bool(self.inbox.reply_status(item)), -item.at))
         if not choices:
-            return {'status': 'done', 'reason': '查看了B站收件箱，这次没有收到可处理的最近消息。'}
+            return {'status': 'done', 'cause': 'empty', 'reason': '查看了B站收件箱，这次没有收到可处理的最近消息。'}
         try:
             async def decide(prompt, selected=None):
                 scope = short.emit("audience", selected) if selected else None
@@ -1008,10 +1012,10 @@ class Main(star.Star):
                         guard=lambda: guard() and selected is not None and self.inbox.lookup(selected.ref) == selected)), timeout=20)
             item, text = await self._inbox_decision(choices, decide, draft=decide)
             if not item:
-                return {'status': 'done', 'reason': '查看了B站收件箱，这次自己选择不回。'}
+                return {'status': 'done', 'cause': 'declined', 'reason': '查看了B站收件箱，这次自己选择不回。'}
             text = self._inbox_text(item, text)
         except Exception:
-            return {'status': 'partial', 'reason': '读到了B站来信，这次没有可用的回复选择。'}
+            return {'status': 'partial', 'cause': 'technical', 'reason': '读到了B站来信，这次没有可用的回复选择。'}
         await wait_for_voice(event.unified_msg_origin)
         activity.check()
         result = await self.inbox.reply(item, text, guard, automatic=True, external=activity.external)
@@ -1137,6 +1141,8 @@ class Main(star.Star):
             answer = await self._external(activity, key, lambda: self.client.comment(doc['aid'], clean))
         finally:
             status = answer.get('status')
+            if activity is not None and status == 'ok':
+                activity.progress = activity.delivery_confirmed = True
             rpid = str(answer.get('rpid') or '')
             self.store.finish_comment_target(doc['bvid'], kind='comment', status=status, sent_rpid=rpid, text=clean)
         self.store.audit('comment_result', origin='autonomous_tool' if activity else 'chat',
@@ -1192,6 +1198,8 @@ class Main(star.Star):
             answer = await self._external(activity, key, lambda: self.client.comment(doc['aid'], clean, root=root))
         finally:
             status = answer.get('status')
+            if activity is not None and status == 'ok':
+                activity.progress = activity.delivery_confirmed = True
             rpid = str(answer.get('rpid') or '')
             self.store.finish_comment_target(
                 doc['bvid'], kind='reply', target_rpid=root, status=status, sent_rpid=rpid, text=clean

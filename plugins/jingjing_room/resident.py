@@ -9,11 +9,11 @@ from uuid import uuid4
 from astrbot.core.agent.tool import ToolSet
 from data.plugins._pet_config import IDS
 from data.plugins._jingjing_access import OWNER_ORIGIN, owner_action
-from data.plugins._jingjing_clock import with_clock_prompt
+from data.plugins._jingjing_clock import CLOCK_RULE, clock_text
 from . import bridge, vision
 from .life import ROOM_TOOLS
 
-DIRECT={"window","boil","brew","brew_cocoa","make_tea","make_cocoa","sip","tea_window","cocoa_window","serve_owner","eat_snack","stop","wake","sleep","garden_care","whale_lamp"}
+DIRECT={"window","boil","brew","brew_cocoa","make_tea","make_cocoa","sip","tea_window","cocoa_window","serve_owner","eat_snack","stop","wake","sleep","toilet","garden_care","whale_lamp"}
 SNACK_ACTIONS={"take_snack","snack_eat"}
 OUTFIT_ACTIONS={"change_outfit","switch_outfit"}
 def stamp():return int(time.time()*1000)
@@ -27,7 +27,7 @@ class Experience:
         self.who=who;self.e=e
         self.message_str=f"房间记录 #{e['id']}，{e['time']}，{e['actor']}：{e['text']}"[:120]
     def get_sender_id(self):return self.who
-    def get_platform_name(self):return "角色房间"
+    def get_platform_name(self):return f"{IDS.bot_name}的房间"
     def get_session_id(self):return "亲历#"+str(self.e["id"])
 
 async def model_and_persona(context,conv):
@@ -44,7 +44,7 @@ class Resident:
         self.camera=asyncio.Lock()
         self.added_sources=[]
     def close(self):
-        for sources in self.added_sources:sources.discard("角色房间")
+        for sources in self.added_sources:sources.discard(f"{IDS.bot_name}的房间")
     def status(self,r):
         return compact(self.house.overview(r["home"]))
     async def remember(self,ident,scope,live):
@@ -56,8 +56,9 @@ class Resident:
         live()
         # Use memory.remember's supported self-source contract and the real actor on the evidence.
         mod=sys.modules[type(m).__module__]
-        if "角色房间" not in mod.SELF_SOURCES:
-            mod.SELF_SOURCES.add("角色房间");self.added_sources.append(mod.SELF_SOURCES)
+        room_src = f"{IDS.bot_name}的房间"
+        if room_src not in mod.SELF_SOURCES:
+            mod.SELF_SOURCES.add(room_src);self.added_sources.append(mod.SELF_SOURCES)
         with j.db:
             if j.db.execute("SELECT 1 FROM home_memories WHERE event_id=?",(ident,)).fetchone():
                 return "这条经历已有提交记录，可以在房间经历里核对。"
@@ -101,6 +102,7 @@ class Resident:
             parts=target.split("/")
             if len(parts)!=2:raise ValueError("家具位置写成 room/spot，例如 living/sofa。")
             payload=dict(action="command",room=parts[0],spot=parts[1])
+        elif action in ("use","garden_resume","garden_drop"):payload=dict(action=action,target=target)
         elif action=="clip":payload=dict(action="clip",clip=target)
         elif action in SNACK_ACTIONS:payload=dict(action=action,snack=target)
         elif action in OUTFIT_ACTIONS:payload=dict(action=action,outfit=target)
@@ -117,15 +119,35 @@ class Resident:
         memory=bridge.plugin(self.context,"memory")
         if not memory:raise ValueError("主人 QQ 的记忆尚未就绪。")
         state=await self.call("room_status",{},"房间私聊",scope,live)
-        system=(persona+f"\n你是{IDS.bot_name}。这里和主人 QQ 是同一个你。你自己决定坐窗边、泡茶或冲热可可、去厨房零食柜拿零食吃、去卧室衣柜换衣服、看或沉默。"
-          "想移动或使用家具就调 room_act；想亲眼看屋里的样子就调 room_look。按回执区分出发、抵达、泡好捧着、喝完或吃完。"
-          "房间经历和历史聊天都是过去的资料。选择记一条自己的经历用 room_remember。\n近期事实："+state+
-          "\n已有记忆："+bridge.memory_snapshot(memory))
-        system=with_clock_prompt(system)
+        yday_block,today_block="",""
+        try:
+            own=bridge.plugin(self.context,"own_time")
+            fn=getattr(own,"chat_timeline_blocks",None)
+            if callable(fn):
+                yday_block,today_block,_=fn()
+        except Exception:
+            yday_block,today_block="",""
+        # Strict static -> daily-immutable -> low-freq order so prefix cache stays hot across turns
+        static_head=(
+            persona+f"\n你是{IDS.bot_name}。这里和主人 QQ 是同一个你。你自己决定坐窗边、泡茶或冲热可可、去厨房零食柜拿零食吃、去卧室衣柜换衣服、看或沉默。"
+            "看睡眠和体力用 room_status。你可以继续休息，或自己用 wake 起床；sleep 去睡、stop 停下手上的动作。room_act 用 go 只移动，用 use 和家具用法中的 target 才使用，做完再说结果；想亲眼看屋里的样子就调 room_look。按回执区分出发、抵达、泡好捧着、喝完或吃完。"
+            "房间经历和历史聊天都是过去的资料。选择记一条自己的经历用 room_remember。\n\n"+CLOCK_RULE
+        )
+        mem_snap=bridge.memory_snapshot(memory)
+        sys_parts=[static_head]
+        if yday_block:sys_parts.append(yday_block)
+        if mem_snap:sys_parts.append("已有记忆："+mem_snap)
+        system="\n\n".join(sys_parts)
         manager=self.context.get_llm_tool_manager()
         tools=ToolSet(tools=[tool for n in sorted(ROOM_TOOLS) if (tool:=manager.get_func(n)) and tool.active])
         ctx=bridge.contexts(bridge.history(conv),turns)
-        ctx.append({"role":"user","content":message})
+        # Keep dynamic per-turn context (live room state, today's timeline, live clock) at the ephemeral tail
+        ephemeral_parts=[message]
+        tail_notes=[f"近期房间状态：{state}"]
+        if today_block:tail_notes.append(today_block)
+        tail_notes.append(clock_text())
+        ephemeral_parts.append("[本轮实时参考，仅供接话与核对，不要复述标记]\n"+"\n\n".join(tail_notes))
+        ctx.append({"role":"user","content":"\n\n".join(ephemeral_parts)})
         for i in range(5):
             live()
             reply=await provider.text_chat(prompt=None,contexts=ctx,system_prompt=system,
@@ -152,13 +174,17 @@ class Resident:
 def encoded_key(scope,payload):
     return (scope+compact(payload)).encode()
 
-async def own_item(service,activity,action,target=""):
+async def own_item(service,activity,action,target="",wait="finish"):
     def live():
         activity.check()
         if not owner_action(activity.event,("room_activity",)) or not activity.service.may_begin(activity.generation):
             raise asyncio.CancelledError
     live()
-    material=compact([activity.summary.get("id",activity.generation),activity.choice.key])
+    identity=[activity.summary.get("id",activity.generation),activity.choice.key]
+    # 再选同一个动作有新回执，同一次调用重入仍复用该回执。
+    if action!="remember":
+        identity.append(activity.attempt)
+    material=compact(identity)
     scope="own:"+hashlib.sha256(material.encode()).hexdigest()
     key={"look":"room_look","recall":"room_recall","remember":"room_remember","status":"room_status"}.get(action,"room_act")
     args={"view":target or "eyes"} if action=="look" else {"keyword":target} if action=="recall" else {"event_id":target} if action=="remember" else {"action":action,"target":target}
@@ -166,6 +192,9 @@ async def own_item(service,activity,action,target=""):
         before_pantry=dict(((service.house.last or {}).get("home",{}).get("life",{}).get("pantry")) or {})
         answer=await service.resident.call(key,args,"自主时间",scope,live)
         if key=="room_act":
+            initial=answer.splitlines()[0]
+            if initial=="这一项已在进行":
+                return {"status":"idle","reason":"这一项已经在进行，没有再启动","detail":answer[:900]}
             while True:
                 live()
                 await service.house.step(live=live)
@@ -173,11 +202,25 @@ async def own_item(service,activity,action,target=""):
                 care=raw["garden"]["care"]
                 own_jobs=[raw.get("work") or {},raw.get("clip") or {}]
                 garden_jobs=[care.get("task") or {},*care.get("queue",[])]
+                selected=raw.get("gardenSelection") or {}
+                if selected.get("scope")==scope and selected.get("id")==target and (care.get("task") or {}).get("id")==target:
+                    own_jobs.append(selected)
                 if not any(job.get("scope")==scope for job in own_jobs) and not any(job.get("requestId")==scope for job in garden_jobs):break
+                if action=="garden_care" and not (care.get("task") or {}).get("requestId")==scope:
+                    # 即使条件在入队与调度之间变化，也只撤掉自己这一项，不在后台偷偷重跑。
+                    await service.house.step("cancel_job", source="自主时间", scope=scope)
+                    return {"status":"idle","cause":"waiting","reason":"本次菜园安排未启动，已撤下，可查看状态后再决定。"}
+                if wait=="check":
+                    return {"status":"partial","reason":"已开始，尚在进行。可以查 status 或用 stop 停下",
+                            "detail":service.resident.status(service.house.last)[:900]}
                 await asyncio.sleep(.6)
             answer=await service.resident.call("room_status",{},"自主时间",scope,live)
     except ValueError as error:
         msg=str(error).strip() or "这项房间动作当前做不了"
+        if action in ("garden_care","garden_resume","garden_drop"):
+            return {"status":"idle","cause":"waiting","reason":msg[:140],"detail":msg[:900]}
+        if "正在休息" in msg or "等醒来" in msg or "在休息" in msg:
+            msg="现在正在休息。可以继续休息、先选 wake 自己起床，或暂时放下这件事。"
         return {"status":"idle","reason":msg[:140],"detail":msg[:900]}
     except asyncio.CancelledError:
         if key=="room_act":
@@ -187,14 +230,45 @@ async def own_item(service,activity,action,target=""):
     home=(service.house.last or {}).get("home") or {}
     life=home.get("life") or {}
     her=home.get("her") or {}
-    act_text=str(her.get("activity") or "").strip()
-    if key=="room_act" and act_text:
-        reason=act_text[:90]
+    if key=="room_remember" and not answer.startswith("记住了"):
+        return {"status":"idle","reason":"没有确认新增房间记忆","detail":answer[:900]}
+    if key=="room_act":
+        finished=service.house.finished.get(scope)
+        if finished and finished[0]=="interrupted":
+            return {"status":"partial","reason":"房间动作中断，"+finished[1][:80],"detail":answer[:900]}
+        if action=="sleep":
+            if not her.get("asleep"):
+                return {"status":"partial","reason":"准备睡觉，尚未确认入睡","detail":answer[:900]}
+            reason="已在床上睡着"
+        elif action=="wake":
+            if her.get("asleep") or her.get("sleepPending"):
+                return {"status":"idle","reason":"尚未确认醒来","detail":answer[:900]}
+            reason="自己选择醒来，已清醒"
+        elif action in ("lamp_on","lamp_off"):
+            if (home.get("env") or {}).get("lamp") is not (action=="lamp_on"):
+                return {"status":"idle","reason":"房间灯没有切到要求的状态","detail":answer[:900]}
+            reason="已开房间灯" if action=="lamp_on" else "已关房间灯"
+        elif action=="garden_care":
+            receipts=service.house.raw["garden"]["care"].get("receipts") or []
+            delivery=next((x for x in receipts if x.get("requestId")==scope),{})
+            if delivery.get("status") in ("cancelled","failed"):
+                return {"status":"idle","cause":"waiting","reason":delivery.get("message") or "照料条件变了，未完成。"}
+            if delivery.get("status")!="completed":
+                return {"status":"partial","reason":"菜园行动未确认完成","detail":answer[:900]}
+            reason=delivery.get("message") or "完成照料菜园"
+        elif action in ("garden_resume","garden_drop") and not finished:
+            return {"status":"uncertain","reason":"没有本次安排的完成回执，先核对菜园状态"}
+        elif finished:
+            reason=finished[1] or "已完成房间行动"
+        elif action in ("stop","switch_outfit","whale_lamp","change_outfit"):
+            reason=initial
+        else:
+            return {"status":"uncertain","reason":"未取得这一项的完成回执，可查房间经历","detail":answer[:900]}
+        reason=reason[:90]
     after_pantry=life.get("pantry") or {}
-    names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖"}
+    names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）"}
     just_emptied=[names[k] for k in names if before_pantry.get(k,1)>0 and after_pantry.get(k)==0]
     if just_emptied:
         note="零食柜里的"+"、".join(just_emptied)+"刚吃空了（余0份），可以跟爹说一声补货"
-        reason=f"{reason}；{note}"[:140]
         answer=f"{note}\n{answer}"
     return {"status":"done","reason":reason,"detail":answer[:900]}

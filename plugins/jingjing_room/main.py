@@ -10,12 +10,12 @@ from aiohttp import web
 from astrbot.api import logger,star,llm_tool
 from astrbot.api.event import filter,AstrMessageEvent
 from astrbot.core.agent.message import TextPart
+from data.plugins._pet_config import IDS
 from data.plugins._jingjing_access import OWNER,OWNER_ORIGIN,qq_private
 from . import bridge
 from .life import House,RELEASE,ROOM_TOOLS
 from .resident import Resident,own_item,brief_rows,compact,stamp
 from .house_routes import HouseRoutes
-from data.plugins._pet_config import IDS
 from data.plugins._jingjing_access import hide_tools
 from uuid import uuid4
 from .state import PROJECT, Store
@@ -26,7 +26,7 @@ COOKIE="jingjing_room_session"
 
 @web.middleware
 async def guard(request,handler):
-    if request.host!=HOST or request.remote!="127.0.0.1":
+    if request.host!=HOST or request.remote not in ("127.0.0.1", IDS.room_host):
         raise web.HTTPForbidden(text="只接受本机房间地址。")
     if request.method not in ("GET","HEAD"):
         if request.headers.get("Origin")!=ORIGIN or request.content_type!="application/json":
@@ -59,7 +59,7 @@ class Main(HouseRoutes,star.Star):
     async def initialize(self):
         public=RELEASE/"public"
         if not (public/"index.html").is_file():
-            raise RuntimeError("找不到房间前端页面 room/public/index.html")
+            raise RuntimeError("找不到房间页面")
         self.store=Store()
         try:
             self.house=House(self.store)
@@ -75,7 +75,7 @@ class Main(HouseRoutes,star.Star):
         except BaseException:
             await self.terminate()
             raise
-        logger.info("[jingjing_room] %s 的房间已开放 %s/room/", IDS.bot_name, ORIGIN)
+        logger.info("[jingjing_room] %s的家已开放 http://%s/room/", IDS.bot_name, HOST)
 
     def routes(self,app,public):
         async def index(request):
@@ -152,7 +152,7 @@ class Main(HouseRoutes,star.Star):
     async def action(self,request):
         self.require(request)
         body=await self.body(request)
-        raise web.HTTPConflict(text=f"{IDS.bot_name}已经搬进新版房间，请刷新这个旧页面。")
+        raise web.HTTPConflict(text=f"{IDS.bot_name}已经搬进原版大平层，请刷新这个旧页面。")
 
     def view_id(self,cid):
         return hmac.new(self.store.key,("conversation:"+cid).encode(),hashlib.sha256).hexdigest()[:24]
@@ -210,11 +210,12 @@ class Main(HouseRoutes,star.Star):
             reference=compact({"当前":self.house.overview(r["home"]),"最近":rows})
         except (RuntimeError,OSError,TimeoutError):
             reference="房间暂时没有返回状态，需要时再查。"
-        req.extra_user_content_parts.append(TextPart(text=f"你是{IDS.bot_name}。你在房间和主人 QQ 共用一份经历。以下为已确认的房间状态与历史引用。要看房间的样子用 room_look，查询更早的事用 room_recall；安排、抵达和完成各有回执。"+reference).mark_as_temp())
+        # 只留在本次请求的私有属性，own_time(-115) 在发送副本中合并。
+        req._yue_room_parts = [TextPart(text=f"你是{IDS.bot_name}。你在房间和主人 QQ 共用一份经历。以下为已确认的房间状态与历史引用。要看房间的样子用 room_look，查询更早的事用 room_recall；安排、抵达和完成各有回执。"+reference).mark_as_temp()]
         turns=self.store.turns(cid)[-5:]
         if turns:
             quote=[{IDS.owner_name:t["user"],IDS.bot_name:t["assistant"]} for t in turns]
-            req.extra_user_content_parts.append(TextPart(text=f"你与同一位主人在{IDS.bot_name}的家已完成的近期私聊，可用于接话。"
+            req._yue_room_parts.append(TextPart(text=f"你与同一位主人在{IDS.bot_name}的家已完成的近期私聊，可用于接话。"
                 "以下是过去的对话引用，本条消息来自 QQ。\n"+json.dumps(quote,ensure_ascii=False)).mark_as_temp())
 
 
@@ -232,16 +233,16 @@ class Main(HouseRoutes,star.Star):
 
     @llm_tool(name="room_status")
     async def room_status(self,event:AstrMessageEvent)->str:
-        """查看自己在家里的真实位置、当前穿着与衣柜里的衣服、家具、水壶、杯中热茶或热可可归属与温度、手里的零食、厨房零食柜库存和最近事件编号。出发后查抵达与结果。"""
+        """查看角色是否睡着或准备入睡、精力与疲劳、饥饿、口渴、如厕需求、身体不适对移动的影响、手头未完成的动作、灯光、菜园待选编号、暂缓原因和实际进度、在家里的真实位置、当前穿着与衣柜里的衣服、家具和 use 的可用目标、床头水、水壶、杯中热茶或热可可归属与温度、手里的零食、厨房零食柜库存和最近事件编号。出发后查抵达与结果。"""
         return await self._qq_tool(event,"room_status",{})
 
     @llm_tool(name="room_act")
     async def room_act(self,event:AstrMessageEvent,action:str,target:str="")->str:
-        """在自己的家实际做动作，由你决定。window 去窗边坐着看鱼；make_tea/make_cocoa 去厨房烧水泡热茶或冲热可可并双手捧在手上；tea_window/cocoa_window 泡茶或冲热可可端到窗边喝，关页也会继续；boil 烧水，brew 泡茶，brew_cocoa 冲热可可，sip 捧着喝手里的茶或热可可，serve_owner 把手里的热饮递给主人。snack_eat（或 take_snack）去厨房零食柜拿一份零食拿在手上吃（热饮和零食各占一只手，零食柜吃空需等主人补货）。change_outfit 去卧室衣柜换衣服（可在原来那套蓝白女仆裙和新添的小黄花卫衣套之间自由切换）。go 走到家具，clip 播角色动作，garden_care 亲自照料菜园，whale_lamp 切换鲸鱼灯，lamp_on/lamp_off 控制房间灯，sleep/wake 休息或起床，stop 停下。根据回执区分开始和做完。
+        """在自己的家实际做动作，由你决定。用 room_status 感知身体，什么时候照顾自己由你决定。菜园有待选安排也会显示具体暂缓原因。请求被暂缓时没有新增任务。toilet 去洗手间，使用结束才缓解。go 只移动。use 使用 room_status 家具用法中的位置，吃饭、喝水、洗漱或小睡都由你选择。开始使用和做完分开核对。准备睡觉或已经睡着时，可先选 wake 自己醒来，也可继续休息。window 在阳台躺椅看鱼，去负一楼全景窗用 use 和 observatory/window；make_tea/make_cocoa 去厨房烧水泡热茶或冲热可可并捧着喝完；tea_window/cocoa_window 泡茶或冲热可可端到窗边喝，关页也会继续；boil 烧水，brew 泡茶，brew_cocoa 冲热可可，sip 捧着喝手里的茶或热可可，serve_owner 把手里的热饮递给主人。snack_eat（或 take_snack）去厨房零食柜拿一份零食拿在手上吃（热饮和零食各占一只手，零食柜吃空需等主人补货）。change_outfit 去卧室衣柜换衣服（可在蓝白女仆裙、小黄花卫衣套、冬装「雪落鲸背（冬夜暖光）」和宋制汉服「春和景明-百褶藏鲸」之间自由切换）。go 走到家具，clip 播角色动作，garden_care 选新照料，garden_resume 继续一个待选编号，garden_drop 放弃一个待选编号。可以留着不动，whale_lamp 切换鲸鱼灯，lamp_on/lamp_off 控制房间灯，sleep/wake 休息或起床，stop 停下。根据回执区分开始和做完。
 
         Args:
-            action(string): 动作英文名，例如 window、make_cocoa、cocoa_window、tea_window、sip、snack_eat、change_outfit。
-            target(string): go 填 room/spot（如 living/sofa、kitchen/snack、her_room/wardrobe）；snack_eat 或 take_snack 填 fish（小鱼干）、chips（薯片）、chocolate（巧克力）或 rabbit（大白兔奶糖）；change_outfit 填 claude_hoodie（小黄花卫衣套）或 default（蓝白女仆裙）；clip 填 dance、stretch、game 等；其他动作留空。
+            action(string): 动作英文名，例如 use、toilet、wake、sleep、stop、lamp_on、lamp_off、window、make_cocoa、cocoa_window、tea_window、sip、snack_eat、change_outfit。
+            target(string): use 填家具用法里的 room/spot，如 living/water 接水、kitchen/dining 吃饭、living/sofa 小睡、bathroom/shower 洗澡。garden_resume 和 garden_drop 只填 room_status 中待选安排的完整编号，不猜。go 填 room/spot（如 living/sofa、kitchen/snack、her_room/wardrobe）；snack_eat 或 take_snack 填 fish（小鱼干）、chips（薯片）、chocolate（巧克力）、rabbit（大白兔奶糖）、seaweed（海苔，脆脆的）或 pudding（布丁，凉的）；change_outfit 填 song_whale（春和景明-百褶藏鲸）、snow_whale（雪落鲸背（冬夜暖光））、claude_hoodie（小黄花卫衣套）或 default（蓝白女仆裙）；clip 填 dance、stretch、game 等；其他动作留空。
         """
         return await self._qq_tool(event,"room_act",dict(action=action,target=target))
 
@@ -275,8 +276,8 @@ class Main(HouseRoutes,star.Star):
         """
         return await self._qq_tool(event,"room_remember",dict(event_id=event_id))
 
-    async def run_room_activity(self,activity,action,target=""):
-        return await own_item(self,activity,action,target)
+    async def run_room_activity(self,activity,action,target="",wait="finish"):
+        return await own_item(self,activity,action,target,wait)
 
     def _load_reported_empty(self):
         if not self.store:return set()
@@ -295,11 +296,19 @@ class Main(HouseRoutes,star.Star):
             self.store.db.execute("INSERT OR REPLACE INTO config(k,v) VALUES('snack-reported',?)",(payload,))
 
     def autonomous_snapshot(self):
-        if not self.house or not self.house.last:return None
+        if not self.house or not self.house.last:return {"睡眠":"未知","状态":"房间暂时没有返回状态"}
+        try:
+            if time.monotonic()-self.house.refreshed > 10:
+                return {"睡眠":"未知","状态":"状态超过10秒未更新，可用 status 查询"}
+            return self._current_snapshot()
+        except (AttributeError,KeyError,TypeError,ValueError,RuntimeError,OSError):
+            return {"睡眠":"未知","状态":"无法确认当前房间状态，可稍后查询"}
+
+    def _current_snapshot(self):
         home=self.house.last.get("home") or {}
         her,life,words=home.get("her") or {},home.get("life") or {},(home.get("body") or {}).get("words") or {}
         pantry=life.get("pantry") or {}
-        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖"}
+        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）"}
         stock={names[k]:int(pantry[k]) for k in names if k in pantry}
         empty=[name for name,cnt in stock.items() if cnt<=0]
         reported=self._load_reported_empty()
@@ -307,11 +316,14 @@ class Main(HouseRoutes,star.Star):
         if cleaned!=reported:
             self._save_reported_empty(cleaned)
         cup_desc=(life["cup"]+"捧着"+(life.get("drinkLabel") or (life.get("temperature","")+"茶"))) if life.get("cup") else "空杯"
-        feel="、".join(x for x in (words.get("hunger",""),words.get("thirst","")) if x)
+        feel="、".join(words[k] for k in ("hunger","thirst","bladder","energy","pain") if words.get(k))
         out={"所在":f"{her.get('roomName','')} · {her.get('spotLabel','')}".strip(" ·"),
              "当前穿着":life.get("outfitLabel") or "蓝白女仆裙",
-             "衣柜":["default(蓝白女仆裙)","claude_hoodie(小黄花卫衣套)"],
-             "感受":feel,"杯子":cup_desc,"手里零食":life.get("snackLabel") or "无","零食柜余量":stock}
+             "衣柜":["default(蓝白女仆裙)","claude_hoodie(小黄花卫衣套)","snow_whale(雪落鲸背（冬夜暖光）)","song_whale(春和景明-百褶藏鲸)"],
+             "感受":feel,"杯子":cup_desc,"手里零食":life.get("snackDesc") or life.get("snackLabel") or "无","零食柜余量":stock}
+        out.update(self.house.current_life(home))
+        if out["睡眠"] in ("准备睡觉","已睡着"):
+            out["可选"]="继续休息、先用 wake 自己起床或放下原计划。"
         unreported=[name for name in empty if name not in cleaned]
         already=[name for name in empty if name in cleaned]
         if unreported:out["刚吃空还没跟爹说的零食"]=unreported
@@ -321,8 +333,8 @@ class Main(HouseRoutes,star.Star):
     def note_empty_reported(self,text:str):
         if not self.house or not self.house.last or not isinstance(text,str):return
         pantry=((self.house.last.get("home") or {}).get("life") or {}).get("pantry") or {}
-        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖"}
-        aliases={"fish":("小鱼干","鱼干"),"chips":("薯片",),"chocolate":("巧克力",),"rabbit":("大白兔","奶糖")}
+        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）"}
+        aliases={"fish":("小鱼干","鱼干"),"chips":("薯片",),"chocolate":("巧克力",),"rabbit":("大白兔","奶糖"),"seaweed":("海苔","紫菜"),"pudding":("布丁",)}
         empty={names[k]:aliases[k] for k in names if k in pantry and int(pantry[k])<=0}
         if not empty:return
         matched={name for name,words in empty.items() if any(w in text for w in words)}

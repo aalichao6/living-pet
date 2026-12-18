@@ -55,7 +55,7 @@ class Main(star.Star):
 
     @llm_tool(name="write_diary")
     async def write_diary(self, event: AstrMessageEvent, content: str) -> str:
-        """在主人私聊或自主时间写今天的日记。
+        """在主人私聊或自主时间写今天的日记。每次最多1200字，过长整篇不写，可自行修改。
 
         Args:
             content(string): 日记正文，三到六句。开头先写今天具体做了什么、看见了什么——
@@ -69,7 +69,7 @@ class Main(star.Star):
         if not text:
             return "没内容，不写。"
         if len(text) > MAX_LEN:
-            text = text[:MAX_LEN]
+            return f"日记未写。正文{len(text)}字，限1200字，超出{len(text)-MAX_LEN}字。可自行修改或先放下。"
         activity = getattr(event, "own_time", None)
         if activity:
             activity.check()
@@ -83,7 +83,10 @@ class Main(star.Star):
                 f.write(f"[{time.strftime('%H:%M')}]\n{text}\n\n")
             if activity:
                 activity.progress = True
-            lesson = await self._reflect(text, event)
+            try:
+                lesson = await self._reflect(text, event)
+            except Exception:
+                return f"写进日记了（{os.path.basename(path)}）。反思未确认，请勿重复写入。"
             tail = f" 提炼了一句：{lesson}" if lesson else ""
             return f"写进日记了（{os.path.basename(path)}）。{tail}"
         except Exception as e:

@@ -74,7 +74,9 @@ class Manual(Star):
         key = (topic or "").strip()
         if not key:
             return "手册目录：" + "、".join(title for title, _ in blocks) + "。想查哪一节说个关键词。"
-        hits = [(t, b) for t, b in blocks if key in t or key in b]
+        # 最多两节。先给同名章节，避免「自主时间」被文中提及的两条 B 站说明挤掉。
+        hits = [(t, b) for t, b in blocks if key in t]
+        hits.extend((t, b) for t, b in blocks if key not in t and key in b)
         if not hits:
             loose = [t for t, _ in blocks if any(ch in t for ch in key)]
             hint = ("；相近的有：" + "、".join(loose[:5])) if loose else ""

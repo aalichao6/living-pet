@@ -50,8 +50,23 @@ def report(search, fetched, end_status=None):
         detail = "\n".join(f"{item['标题']} · {item['来源']}" for item in material)
     else:
         detail = STATUS.get(search.status, "")
-    return {"status": "uncertain" if end_status == "memory_uncertain" else "done" if fetched else "partial" if count else "idle",
-            "reason": "".join(parts), "detail": detail}
+    # 搜索成功但结果为空，和接口没有返回结果是两件事。
+    status = "done" if fetched or end_status == "no_results" else "partial" if count else "idle"
+    if end_status == "memory_uncertain":
+        status, cause = "uncertain", "unconfirmed"
+    elif end_status == "no_results":
+        cause = "empty"
+    elif end_status in ("provider_error", "malformed", "timeout", "audit_unavailable", "memory_unavailable"):
+        cause = "technical"
+        if fetched:
+            status = "partial"
+    elif end_status in ("rate_limit", "time_limit", "no_balance", "day_limit", "round_limit", "no_content"):
+        cause = "waiting"
+    elif end_status and end_status != "memorized":
+        cause = "guard"
+    else:
+        cause = "completed" if fetched else "declined"
+    return {"status": status, "cause": cause, "reason": "".join(parts), "detail": detail}
 
 
 async def research(web, round_, activity, query):
@@ -67,7 +82,11 @@ async def research(web, round_, activity, query):
             + MATERIAL +
             '只返回 JSON：{"read":[1,2]} 或 {"stop":true}。只用从 1 开始的候选序号。\n'
             + search.render())
+        if pick == {"stop": True}:
+            return report(search, fetched)
         choices = pick.get("read") if set(pick) == {"read"} else None
+        if not isinstance(choices, list) or any(type(i) is not int or not 1 <= i <= len(search.value) for i in choices):
+            return {**report(search, fetched), "cause":"technical", "reason":f"已有搜索候选 {len(search.value)} 条，选页未返回有效决定。"}
         failed = None
         if isinstance(choices, list):
             indices = dict.fromkeys(i for i in choices[:2] if type(i) is int and 1 <= i <= len(search.value))
@@ -97,6 +116,9 @@ async def research(web, round_, activity, query):
             if status.status in ("interrupted", "search_disabled"):
                 raise asyncio.CancelledError
             return report(search, fetched, status.status)
+        if select != {"skip": True}:
+            return {**report(search, fetched), "status":"partial", "cause":"technical",
+                    "reason":f"已读正文 {len(fetched)} 页，摘记步骤未返回有效决定，未发起保存。"}
     except Rejected as err:
         if err.status in ("interrupted", "search_disabled"):
             raise asyncio.CancelledError from None

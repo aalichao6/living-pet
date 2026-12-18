@@ -3,6 +3,7 @@
 import asyncio
 from hashlib import sha256
 import json
+import re
 from threading import Event
 import time
 
@@ -69,6 +70,59 @@ def salvage(text):
     return None
 
 
+DSML_INVOKE = re.compile(r"invoke\s+name=\"([^\"]*)\"[^>]*>(.*?)</[^<>]*?invoke\s*>", re.S)
+DSML_PARAM = re.compile(r"parameter\s+name=\"([^\"]*)\"[^>]*>(.*?)</[^<>]*?parameter\s*>", re.S)
+_ASCII_DIGITS = re.compile(r"\d+", re.ASCII)
+
+
+def _coerce(key, value):
+    if key in ("offset", "limit"):
+        if isinstance(value, str) and _ASCII_DIGITS.fullmatch(value):
+            return int(value)
+        return value
+    if key == "replace_existing" and isinstance(value, str):
+        low = value.strip().lower()
+        if low == "true":
+            return True
+        if low == "false":
+            return False
+    return value
+
+
+def from_dsml(text):
+    """2026-12-13：模型偶发吐 DSML 工具标签，纯 JSON 无法解析。
+
+    仅在纯 JSON 与 salvage 均失败后回退；严格要求单步单块（多 invoke 块拒绝），
+    参数与工具仍走 parse_step 原有 METHODS / REQUIRED / SPECS 校验。
+    """
+    blocks = DSML_INVOKE.findall(text or "")
+    if len(blocks) != 1:
+        return None
+    name, body = blocks[0]
+    params = {}
+    for key, value in DSML_PARAM.findall(body):
+        if key in params:
+            return None
+        params[key] = value.strip()
+    if params.pop("action", "").strip().lower() == "stop" or name.strip().lower() == "stop":
+        return {"action": "stop"}
+    tool = params.pop("tool", "").strip() or name.strip()
+    if tool not in METHODS:
+        return None
+    raw_args = params.pop("args", "")
+    args = {}
+    if raw_args:
+        try:
+            loaded = json.loads(raw_args, object_pairs_hook=strict_pairs)
+        except ValueError:
+            return None
+        if not isinstance(loaded, dict):
+            return None
+        args.update(loaded)
+    args.update({key: _coerce(key, value) for key, value in params.items()})
+    return {"action": "call", "tool": tool, "args": args}
+
+
 def parse_step(raw):
     if not isinstance(raw, str) or len(raw.encode("utf-8")) > 65536:
         raise ValueError("invalid_step")
@@ -80,6 +134,8 @@ def parse_step(raw):
         response = json.loads(text, object_pairs_hook=strict_pairs)
     except ValueError:
         response = salvage(text)
+        if response is None:
+            response = from_dsml(text)
         if response is None:
             raise ValueError("unparsable_step")
     if not isinstance(response, dict):
@@ -156,7 +212,11 @@ class LocalWork:
             status = "partial" if self.ok or self.committed else "idle"
         else:
             status = "done" if self.ok else "idle"
-        return {"status": status, "reason": summary, "detail": ""}
+        cause = ("unconfirmed" if reason == "uncertain" else
+                 "technical" if reason in ("audit", "audit_after_write", "invalid", "provider_error") else
+                 "declined" if reason == "stop" and not self.operations else
+                 "waiting" if status == "idle" else "completed")
+        return {"status": status, "reason": summary, "cause": cause, "detail": ""}
 
     def note(self, tool, result):
         self.ok += int(result.ok and result.audited and not result.uncertain)

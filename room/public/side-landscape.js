@@ -1,3 +1,4 @@
+import {yard} from './home-layout.js';
 import * as THREE from './vendor/three.module.js';
 
 const rowsZ = [-11, -9, -7, -5, -3, -1, 1, 3, 5, 7, 8.3, 9.1, 9.8];
@@ -34,7 +35,9 @@ export function buildSideLandscape(root, materials) {
         const seam = THREE.MathUtils.smoothstep(f, 0, .28);
         const lip = THREE.MathUtils.smoothstep(f, .70, 1);
         const coast = THREE.MathUtils.smoothstep(z, 6.3, 9.8);
-        const y = -.025 + seam * (.18 + .12 * Math.sin(z * .75 + x * 1.2))
+        // Keep soil below the west flagstones and east deck, including edge triangles.
+        const rise = sign < 0 ? THREE.MathUtils.smoothstep(-x, 1.36, 2.46) : 1;
+        const y = -.025 + rise * seam * (.18 + .12 * Math.sin(z * .75 + x * 1.2))
           - lip * .23 - coast * .24 - (skirt ? 1.25 : 0);
         points.push(x, y, z);
         const grassTone = .47 + .29 * Math.sin(z * 1.4 + x * 1.7);
@@ -101,34 +104,58 @@ export function buildSideLandscape(root, materials) {
     return object;
   }
 
-  // Low stepping paths frame a flower garden at the west and a seat at the east.
-  for (const sign of [-1, 1]) {
-    const edge = sign < 0 ? .08 : 13.12;
-    for (let i = 0; i < 15; i++) {
-      const z = -7.2 + i * .91;
-      const x = edge + sign * (1.27 + .72 * Math.sin(z * .32 + .8));
-      if (sign < 0 && Math.abs(z - 6.25) < 1.5) continue;
-      place(pebble, sandPath, x, .23, z, .69, .12, .49, .28 * Math.sin(i));
-      place(pebble, sandPath, x + sign * .46, .17, z + .36, .32, .11, .30, i);
+  // The west path is paved by the garden. Keep its edges and both corners clear.
+  const westBed=yard.x-yard.width/2-.18;
+  const deckX = 16.42, deckZ = 3.67;
+  function nearDeck(x,z,r) {
+    return Math.abs(x-deckX) < 1.6+r && Math.abs(z-deckZ) < 1.47+r;
+  }
+  for(let i=0;i<15;i++){
+    const z=-7.15+i*.91;
+    const x=13.12+1.27+.72*Math.sin(z*.32+.8);
+    if(!nearDeck(x,z,.70))place(pebble,sandPath,x,.205,z,.64,.108,.45,.23*Math.sin(i));
+    if(!nearDeck(x+.46,z+.36,.34))place(pebble,sandPath,x+.46,.17,z+.36,.32,.11,.30,i);
+  }
+  // Interpolate the same triangulated bank as the grass. Keep small shrubs rooted.
+  function groundAt(x,z,sign) {
+    const row=Math.max(0,Math.min(rowsZ.length-2,rowsZ.findIndex(v=>v>=z)-1));
+    const t=(z-rowsZ[row])/(rowsZ[row+1]-rowsZ[row]);
+    const attr=landscape.children[sign<0?0:1].geometry.attributes.position;
+    const index=(column)=>row*14+column;
+    const px=(i)=>THREE.MathUtils.lerp(attr.getX(index(i)),attr.getX(index(i)+14),t);
+    let col=0;while(col<11 && sign*(x-px(col+1))>0)col++;
+    const q=THREE.MathUtils.clamp((x-px(col))/(px(col+1)-px(col)),0,1);
+    const i=index(col);
+    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(attr.getY(i),attr.getY(i+1),q),
+      THREE.MathUtils.lerp(attr.getY(i+14),attr.getY(i+15),q),t);
+  }
+  function shrub(x,z,size,i,sign,bloom){
+    if(sign<0 && (x+size>westBed || (x>-2.45 && (Math.abs(z-yard.gate)<1.03+size || Math.abs(z-yard.entry)<1.05+size))))return;
+    if(sign>0 && nearDeck(x,z,size))return;
+    const y=groundAt(x,z,sign)+size*.46;
+    place(foliage,i%3?leaves:smallLeaves,x,y,z,size,size*.71,size*.81,i);
+    if(bloom)for(let j=0;j<4;j++){
+      const a=i+j*2.4, r=size*.48;
+      place(flower,flowers[(i+j)%2],x+Math.cos(a)*r,y+size*.59,z+Math.sin(a)*r,.073,.042,.072,a);
     }
-    for (let i = 0; i < 21; i++) {
-      const z = -8.6 + i * .77;
-      const wave = .5 + .5 * Math.sin(i * 2.13 + sign);
-      const distance = Math.min(4.8, 4.9 - .12 * Math.max(z, 0) ** 2);
-      const x = edge + sign * Math.max(1, distance - wave * 1.8);
-      const size = .24 + wave * .34;
-      // Leave the full approach to the west door open, including flowering tips.
-      if (sign < 0 && x > -3 - size * 2 && Math.abs(z - 6.25) < 1.15 + size) continue;
-      place(foliage, i % 3 ? leaves : smallLeaves, x, .12 + size * .48, z, size, size * .64, size * .74, i);
-      place(foliage, smallLeaves, x + sign * size * .72, .20 + size * .3, z + .24, size * .7, size * .48, size * .68, i * 2);
-      if (sign < 0 || i % 3 === 0) {
-        for (let j = 0; j < 4; j++) {
-          const a = i + j * 2.4;
-          place(flower, flowers[(i + j) % 2], x + Math.cos(a) * size * .64,
-            .20 + size * (.83 + .10 * Math.sin(a)), z + Math.sin(a) * size * .62, .084, .043, .077, a);
-        }
-      }
+  }
+  for(const sign of [-1,1]){
+    const edge=sign<0?.08:13.12;
+    for(let i=0;i<21;i++){
+      const z=-8.6+i*.77;
+      const wave=.5+.5*Math.sin(i*2.13+sign);
+      const distance=Math.min(4.8,4.9-.12*Math.max(z,0)**2);
+      const x=edge+sign*Math.max(sign<0?2.92:1,distance-wave*1.8);
+      const size=.24+wave*.34;
+      shrub(x,z,size,i,sign,sign<0||i%3===0);
+      shrub(x+sign*size*.72,z+.24,size*.68,i*2,sign,false);
     }
+  }
+  // Three low drifts along the outside of the lane, alternating gaps and blooms.
+  for(const [z,x] of [[-1.94,-1.94],[.67,-2.03],[3.52,-1.96]]){
+    shrub(x,z,.44,1,-1,true);
+    shrub(x-.22,z+.46,.32,3,-1,false);
+    shrub(x+.23,z-.34,.246,4,-1,true);
   }
 
   // Keep taller greenery along the side boundaries, away from the sea-facing opening.
@@ -140,7 +167,6 @@ export function buildSideLandscape(root, materials) {
     }
   }
 
-  const deckX = 16.42, deckZ = 3.67;
   for (let i = 0; i < 12; i++) {
     place(board, i % 4 === 0 ? materials.oakLight : materials.oak, deckX, .25,
       deckZ - 1.045 + i * .19, 2.66, .13, .182);

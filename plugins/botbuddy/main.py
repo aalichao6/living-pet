@@ -40,6 +40,8 @@ class Main(star.Star):
     @filter.event_message_type(filter.EventMessageType.ALL, priority=1)
     async def gate(self, event: AstrMessageEvent):
         try:
+            if event.is_private_chat():
+                return
             sid = event.get_group_id() or event.get_session_id()
             uid = str(event.get_sender_id())
             st = _state.setdefault(str(sid), {"chain": 0, "until": 0.0})
@@ -75,7 +77,7 @@ class Main(star.Star):
                     "想停就说一句自然的话收住（别说“我娘喊我”这种编出来的理由），"
                     "不想停就接着聊——最多还能聊五轮。]"
                 )
-                event.message_str = (event.message_str or "").strip() + hint
+                event.set_extra("_group_turn_hint", hint.strip())
                 _dbg("25 轮，已提醒")
         except Exception as e:
-            _dbg("出错: %r" % (e,))
+            _dbg("出错 %s" % type(e).__name__)

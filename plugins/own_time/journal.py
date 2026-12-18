@@ -8,13 +8,14 @@ from uuid import uuid4
 
 
 END_NAMES = {
-    "said_stop": "自己收工", "idle_3": "连续三次没有产出", "idle_6": "连着六次没做成", "items_cap": "这一段挑满上限了", "timeout": "单段时间到了",
+    "technical_6": "连续六次技术失败", "decisions_cap": "达到60次选事上限",
+    "said_stop": "自己收工", "idle_3": "连续三次没有产出", "idle_6": "连着六次没做成", "items_cap": "达到本段操作上限", "timeout": "单段时间到了",
     "night": "进入夜间", "foreground": "主人发来消息", "shutdown": "插件停止",
     "restart": "进程重启", "drawer_unavailable": "抽屉记录不可用",
     "journal_unavailable": "行动日志不可用",
     "provider_unavailable": "模型或角色不可用", "error": "运行出错",
 }
-RESULT_NAMES = {"done": "做完了", "partial": "做到一半", "idle": "这条不做了", "uncertain": "结果待确认"}
+RESULT_NAMES = {"done": "做完了", "partial": "做到一半", "idle": "未完成", "uncertain": "结果待确认"}
 
 
 def fingerprint(parts):
@@ -71,7 +72,7 @@ class Journal:
         summary = {
             "id": uuid4().hex[:12], "day": at.date().isoformat(), "trigger": trigger,
             "start": at.isoformat(), "end": None, "end_reason": None, "duration_seconds": 0,
-            "picked": 0, "done": 0, "items": [], "model_calls": 0, "usage_missing_calls": 0,
+            "picked": 0, "decisions": 0, "technical_streak": 0, "done": 0, "items": [], "model_calls": 0, "usage_missing_calls": 0,
             "tokens_reported": 0, "tokens_total": None, "cost": None, "uncertain_writes": 0,
         }
         self.checkpoint(summary)
@@ -87,8 +88,12 @@ class Journal:
         self.state["last_bvids"] = sorted(set(bvids))
         self._save()
 
-    def result(self, summary, label, status, reason, attempt=""):
+    def result(self, summary, label, status, reason, attempt="", cause=""):
         row = {"label": label, "status": status, "reason": reason}
+        if cause:
+            row["cause"] = cause
+        if attempt:
+            row["attempt"] = attempt
         summary["items"].append(row)
         if status == "done":
             summary["done"] += 1
@@ -137,7 +142,7 @@ class Journal:
             tokens += f" 已报告，{missing} 次用量未知"
         trigger = "回复后" if summary["trigger"] == "reply" else "心跳"
         lines = [f"### {start} · {trigger} · {why}", "",
-                 f"选了 {summary['picked']} 件，做完 {summary['done']} 件，"
+                 f"选事 {summary.get('decisions','未记录')} 次，占用操作 {summary['picked']} 项，完成事项 {summary['done']} 件，"
                  f"用时 {summary['duration_seconds']} 秒，模型调用 {summary['model_calls']} 次。",
                  f"用量 {tokens}。金额未知。", ""]
         if summary["uncertain_writes"]:

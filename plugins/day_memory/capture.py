@@ -6,13 +6,39 @@ from data.plugins._pet_config import IDS
 from .ledger import OWNER, OWNER_MATERIAL, OWNER_SUMMARY, PLAN, SELF, digest, epoch, plain, shorten
 
 VIDEO = re.compile(r"(?:BV[0-9A-Za-z]{10}|ep[0-9]{1,16}|dynamic:[0-9]{1,20})\Z")
-STOPS = {"said_stop":"自己收工","idle_3":"连续没有产出","idle_6":"连续没有产出","items_cap":"达到件数上限",
+STOPS = {"technical_6":"连续六次技术失败","decisions_cap":"达到选事次数上限","said_stop":"自己收工","idle_3":"连续没有产出","idle_6":"连续没有产出","items_cap":"达到件数上限",
          "timeout":"本轮时间到","night":"进入夜间","foreground":"主人插话","shutdown":"服务停止","restart":"进程重启",
          "drawer_unavailable":"抽屉不可用","journal_unavailable":"行动账不可用","provider_unavailable":"模型不可用","error":"行动异常"}
 OUTCOMES = {"picked":"选了","done":"完成","partial":"部分完成","idle":"未完成","uncertain":"结果待确认","interrupted":"中断"}
 TOPICS = {"视频":"视频","游戏":"游戏","画画":"绘画","绘画":"绘画","音乐":"音乐","房间":"房间","模型":"模型","书":"阅读"}
 PLACES = {"home":"首页","hot":"热榜","search":"搜索"}
-ROOM_ACTIONS = {"tea_window":"烧水泡茶后到窗边喝","window":"到窗边看鱼","garden_care":"照料菜园","look":"观察房间","tea":"泡茶","watch_fish":"看鱼","boil":"烧水","drink":"喝水","sleep":"睡觉"}
+ROOM_USES = {
+  "kitchen/fridge": "在冰箱边吃东西",
+  "kitchen/dining": "在餐桌吃饭",
+  "kitchen/sink": "在厨房接水喝",
+  "living/water": "在饮水机接水喝",
+  "living/sofa": "在沙发打盹",
+  "living/shelf": "看看书架",
+  "living/rug": "在地毯上伸展",
+  "her_room/bedside": "喝床头水",
+  "her_room/desk": "在书桌写写画画",
+  "her_room/window": "在卧室窗边看海",
+  "bathroom/toilet": "去洗手间",
+  "bathroom/sink": "刷牙洗脸",
+  "bathroom/shower": "洗澡",
+  "laundry/washer": "把衣服放进洗衣机",
+  "balcony/rail": "在栏杆旁吹风",
+  "balcony/plant": "看看盆栽",
+  "observatory/window": "在全景窗前看海",
+  "observatory/bench": "在海底长椅休息",
+  "corridor/gallery": "欣赏画廊",
+  "foyer/shoe": "整理鞋柜"
+}
+ROOM_ACTIONS = {"garden_resume":"接着处理菜园安排","garden_drop":"放弃待选菜园安排","toilet":"去洗手间","wake":"自己起床","stop":"停止房间动作","status":"查看身体和房间状态",
+                "lamp_on":"打开房间灯","lamp_off":"关掉房间灯","snack_eat":"拿零食吃","go":"在家里走动",
+                "make_tea":"泡茶喝","make_cocoa":"冲可可喝","cocoa_window":"冲可可后在窗边喝",
+                "change_outfit":"换衣服","eat_snack":"继续吃手里的零食","sip":"喝手里的饮品",
+                "tea_window":"烧水泡茶后到窗边喝","window":"到窗边看鱼","garden_care":"照料菜园","look":"观察房间","tea":"泡茶","watch_fish":"看鱼","boil":"烧水","drink":"喝水","sleep":"睡觉"}
 def topic(text):
     return next((v for k,v in TOPICS.items() if k in text),"")
 
@@ -52,7 +78,7 @@ class Capture:
         source_key = (uid,message_id,actor,receipt)
         is_text = bool(plain(text))
         if not is_text and media not in ("图片","语音","视频","文件","表情","转发"): return ""
-        body = ("主人" if uid==self.owner_id else "对方") if actor=="in" else IDS.bot_name
+        body = (IDS.owner_name if uid==self.owner_id else "对方") if actor=="in" else IDS.bot_name
         body += ("说过" if is_text else "发来") + (plain(text) if is_text else media)
         self.ledger.put(source_key,at,"qq",scope,actor,"dialogue",body,stage="received" if actor=="in" else "sent")
         if uid!=self.owner_id:
@@ -61,7 +87,7 @@ class Capture:
             self.ledger.put(source_key,at,"contact",OWNER_SUMMARY,"contact","result",desc+("，主题为"+about if about else ""))
         return digest("qq",scope,source_key)
 
-    def owner_outgoing(self, account, uid, mid, at, message):
+    def owner_outgoing(self, account, uid, mid, at, message, form=""):
         """One owner-private fact per actual OneBot delivery on this instance."""
         if (account != "qq" or uid != self.owner_id or not re.fullmatch(r"-?[0-9]{1,32}", mid)
                 or not int(mid) or not plain(message)):
@@ -71,8 +97,9 @@ class Capture:
         ident = digest("qq", scope, key)
         if not self.ledger.enabled or not self.ledger.live(epoch(at), self.ledger.clock()):
             return False
+        label = {"voice":f"{IDS.bot_name}用语音说过", "sing":f"{IDS.bot_name}用语音念唱过"}.get(form, f"{IDS.bot_name}说过")
         return ident in self.ledger.by_id or self.ledger.put(
-            key, at, "qq", scope, "out", "dialogue", f"{IDS.bot_name}说过" + plain(message), stage="sent")
+            key, at, "qq", scope, "out", "dialogue", label + plain(message), stage="sent")
 
     def own_video(self, activity):
         """Only playback receipts tied to this precise autonomous attempt."""
@@ -167,11 +194,30 @@ class Capture:
         if choice.tool in ("bili_browse","bili_continue","bili_look","bili_comments","bili_reply","bili_comment"):
             target = next((s for s in choice.bvids if VIDEO.fullmatch(s)),"")
         label = self.labels[choice.tool]
-        if choice.tool=="room_activity": label = ROOM_ACTIONS.get(choice.args.get("action"),label)
+        if choice.tool=="room_activity":
+            if choice.args.get("action")=="use":
+                label=ROOM_USES.get(choice.args.get("target"),"使用家具")
+            else:
+                label=ROOM_ACTIONS.get(choice.args.get("action"),label)
         if choice.tool=="drawer":
             label = {"list":"翻抽屉目录","read":"读抽屉笔记","write":"写抽屉笔记","append":"补记抽屉笔记"}.get(choice.args.get("action"),label)
+        # 只存客观结果，不把选事提示、消息内容和错误细节带进短记。
+        cause = getattr(activity, "short_cause", "") if stage != "picked" else ""
+        if cause == "empty" and stage == "done":
+            if choice.tool == "read_diary":
+                label = "查询" + (target or "该日") + "的日记，没有可读正文"
+                target = ""  # 旧渲染器只把带日期目标的 done 解释为已读。
+            elif choice.tool == "bili_check_inbox":
+                label = "查看B站收件箱，没有可处理的消息"
+            else:
+                label = "查询（" + label + "），没有找到结果"
+        elif choice.tool == "bili_check_inbox" and cause == "declined":
+            label = "查看B站收件箱，自己选择不回"
         if delegated: label = "主人托办的"+label
-        self.ledger.put((item,stage),at,"own",SELF,IDS.bot_name,"action",OUTCOMES[stage]+label+(" "+target if target else ""),
+        outcome=OUTCOMES[stage]
+        if choice.tool=="room_activity" and choice.args.get("action") in ("use","toilet") and stage=="partial":
+            outcome="尚未确认做完"
+        self.ledger.put((item,stage),at,"own",SELF,IDS.bot_name,"action",outcome+label+(" "+target if target else ""),
                         round_id=r,item=item,tool=choice.tool,target=target,stage=stage)
 
     def painting(self, entry, at, activity=None):

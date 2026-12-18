@@ -1,4 +1,5 @@
-// 角色的 3D 形态 —— three.js 程序化建模，参考 dsh-pet「蓝毛小女仆」的配色与轮廓。
+import {floorLevel} from './lower-layout.js';
+// 角色 3D 形态 —— three.js 程序化建模，参考 dsh-pet「蓝毛小女仆」的配色与轮廓。
 //
 // 这是可选的表现层：默认仍是原画 webm 立绘；切到 3D 后由同一份 home-state 快照驱动。
 // 不追求 1:1 还原（原画是 2D 立绘），追求「一眼是她」：蓝发、鲸鱼耳鳍、女仆头饰、
@@ -886,7 +887,9 @@ export class ChibiActor {
     const d = this._pos.distanceTo(target);
     if (d > 2.2) this._pos.copy(target);
     else this._pos.lerp(target, Math.min(1, dt * 4.2));
-    this._elev += (this._targetElev - this._elev) * Math.min(1, dt * 7);
+    const baseY = floorLevel(this._pos.x,this._pos.y);
+    this._elev = (d > 2.2 || Math.abs(this._elev-this._targetElev)>1) ? this._targetElev :
+      this._elev + (this._targetElev - this._elev) * Math.min(1, dt * 7);
 
     const walking = this._walking;
     const gardening = !walking && !this._asleep && typeof this._kind === 'string' && this._kind.startsWith('garden_');
@@ -894,19 +897,18 @@ export class ChibiActor {
     const lying = this._pose === 'lie';
     this.group.position.set(this._pos.x, this._elev + (lying ? 0.32 : 0) + (walking ? bob : 0), this._pos.y);
 
-    // 朝向：走路看路，停下来看镜头；她的视角不转
+    // 朝向：走路看路，自由站立时可看镜头；她的视角不转
     let yaw;
-    if (gardening) yaw = Math.PI - this._facing * DEG;
-    else if (walking) yaw = this._facing * DEG;
+    if (gardening || walking) yaw = Math.PI - this._facing * DEG;
     else if (lookAtCamera && mode !== 'eyes') yaw = Math.atan2(camera.position.x - this._pos.x, camera.position.z - this._pos.y);
-    else yaw = this._facing * DEG;
+    else yaw = Math.PI - this._facing * DEG;
     const cur = this.group.rotation.y;
     let diff = ((yaw - cur + Math.PI) % TAU) - Math.PI;
     if (diff < -Math.PI) diff += TAU;
     this.group.rotation.y = cur + diff * Math.min(1, dt * 8);
 
     // 姿态
-    const sit = this._pose === 'sit' || this._kind === 'nap' || (this._elev > 0.12 && !lying);
+    const sit = this._pose === 'sit' || this._kind === 'nap' || (this._elev - baseY > 0.12 && !lying);
     const gardenLean = ['garden_till', 'garden_plant', 'garden_harvest'].includes(this._kind) ? -.14 - Math.sin(this.t * 3.8) * .035 : -.035;
     this.hips.rotation.x += ((lying ? -1.25 : sit ? -0.25 : gardening ? gardenLean : 0) - this.hips.rotation.x) * Math.min(1, dt * 6);
     const legTarget = lying ? -1.2 : sit ? -1.05 : 0;
@@ -951,10 +953,10 @@ export class ChibiActor {
     else if (this._blinkUntil <= this.t && this.faceName === 'blink') this.setFace(this._asleep ? 'sleep' : this._kind === 'sick' ? 'sick' : 'idle');
 
     // 阴影
-    const shadowY = this._elev > 0.1 ? this._elev + 0.006 : 0.008;
+    const shadowY = this._elev - baseY > 0.1 ? this._elev + 0.006 : baseY + 0.008;
     this._shadow.position.set(this._pos.x, shadowY, this._pos.y);
-    this._shadow.scale.setScalar(this._elev > 0.1 ? 0.7 : 1);
-    this._shadow.material.opacity = this._elev > 0.1 ? 0.3 : 0.5;
+    this._shadow.scale.setScalar(this._elev - baseY > 0.1 ? 0.7 : 1);
+    this._shadow.material.opacity = this._elev - baseY > 0.1 ? 0.3 : 0.5;
   }
 
   dispose() {

@@ -969,8 +969,10 @@ def get_room_wardrobe() -> dict[str, Any]:
     engine_out = _run_house_engine({"op": "state", "state": saved_state.get("engine_state")})
     active_outfit = "default"
     builtin_outfits: list[dict[str, Any]] = [
-        {"id": "default", "label": "蓝白女仆裙", "short": "蓝白裙", "desc": "默认经典造型", "builtin": True},
+        {"id": "default", "label": "蓝白女仆裙", "short": "原版", "desc": "蓝白荷叶边女仆裙与鲸鱼围裙", "builtin": True},
         {"id": "claude_hoodie", "label": "小黄花卫衣套", "short": "小黄花卫衣", "desc": "米白拉链连帽卫衣与小黄花配饰", "builtin": True},
+        {"id": "snow_whale", "label": "雪落鲸背（冬夜暖光）", "short": "雪落鲸背", "desc": "白色毛绒贝雷帽与雪花冬日披肩", "builtin": True},
+        {"id": "song_whale", "label": "春和景明-百褶藏鲸", "short": "百褶藏鲸", "desc": "宋制海浪刺绣长褙子与百迭裙", "builtin": True},
     ]
     if engine_out and isinstance(engine_out.get("home"), dict):
         life = engine_out["home"].get("life") or {}

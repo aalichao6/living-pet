@@ -7,10 +7,12 @@ function syncPetNameUI(rawName) {
   const h1 = document.querySelector('h1'); if (h1) h1.textContent = `${n}的家`;
   const actH3 = document.querySelector('#petActions h3'); if (actH3) actH3.textContent = `${n}动作`;
   const tvLbl = document.querySelector('.tv-companion-label'); if (tvLbl) tvLbl.textContent = `${n} · 陪你一起看`;
-  const chatB = document.querySelector('#chatDrawer header b'); if (chatB) chatB.textContent = `和房间里的${n}聊聊`;
+  const chatB = document.querySelector('#roomChat header b, #chatDrawer header b'); if (chatB) chatB.textContent = `和房间里的${n}聊聊`;
   const chatNote = document.querySelector('.chat-note'); if (chatNote) chatNote.textContent = `房间私聊 · 与主人 QQ 共用${n}的对话和房间经历`;
   const gH2 = document.querySelector('#gardenPanel h2'); if (gH2) gH2.textContent = `${n}的菜园`;
+  const invBtn = document.querySelector('[data-invite-lower]'); if (invBtn) invBtn.textContent = `请${n}去海底窗前`;
 }
+import {safePoint} from './walkways.js';
 import {deckY,floorLevel,lowerRooms} from './lower-layout.js';
 import { endpoint,reflectAccess,needsUnlock,syncChat,wireChat,invite } from './room-client.js';
 // living-pet Room —— 页面表现层。
@@ -501,7 +503,7 @@ function ensureModel3d(quality = modelQuality) {
   modelLoading = import('./model-actor.js').then(async (mod) => {
     if (!mod?.ModelActor) return false;
     const url = MODEL_URLS[quality] || MODEL_URLS.optimized;
-    const m = new mod.ModelActor(scene, { url, quality });
+    const m = new mod.ModelActor(scene, { url, quality, outfit: currentOutfit });
     charWrap.add(m.group);
     const ok = await m.load();
     if (!ok) { try { m.dispose(); } catch { /* 忽略 */ } return false; }
@@ -527,10 +529,10 @@ function ensureChibi() {
   return chibiLoading;
 }
 async function ensure3d(quality = modelQuality) {
-  if (currentOutfit !== 'default') {
-    if (await ensureChibi()) return true;
+  if (await ensureModel3d(quality)) {
+    await model3d?.setOutfit?.(currentOutfit);
+    return true;
   }
-  if (await ensureModel3d(quality)) return true;
   return ensureChibi();
 }
 function updateModelQualityChip(loading = false) {
@@ -586,32 +588,52 @@ async function switchModelQuality() {
   }
 }
 
+const OUTFIT_LABELS = Object.freeze({
+  default: '蓝白女仆裙',
+  claude_hoodie: '小黄花卫衣套',
+  snow_whale: '雪落鲸背（冬夜暖光）',
+  song_whale: '春和景明-百褶藏鲸'
+});
+const OUTFIT_SHORT = Object.freeze({
+  default: '蓝白裙',
+  claude_hoodie: '小黄花卫衣',
+  snow_whale: '雪落鲸背',
+  song_whale: '百褶藏鲸'
+});
+const OUTFIT_IDS = Object.freeze(Object.keys(OUTFIT_LABELS));
+function nextOutfitId(cur) {
+  const idx = OUTFIT_IDS.indexOf(cur);
+  return OUTFIT_IDS[(idx >= 0 ? idx + 1 : 1) % OUTFIT_IDS.length];
+}
+
 function use3dActive() { return charMode === '3d' && (modelReady || chibiReady); }
 function applyOutfit(nextOutfit = 'default') {
-  const id = nextOutfit === 'claude_hoodie' ? 'claude_hoodie' : 'default';
+  const id = Object.hasOwn(OUTFIT_LABELS, nextOutfit) ? nextOutfit : 'default';
   const changed = currentOutfit !== id;
   currentOutfit = id;
   actor.setOutfit?.(id);
   chibi?.setOutfit?.(id);
   world.setOutfit?.(id);
-  if (charMode === '3d' && id !== 'default' && !chibiReady) {
-    ensureChibi().then((ok) => {
-      if (ok) {
-        chibi?.setOutfit?.(currentOutfit);
-        applyCharVisibility();
-        syncCharacter();
-      }
+  if (model3d) {
+    Promise.resolve(model3d.setOutfit?.(id)).then(() => {
+      applyCharVisibility();
+      syncCharacter();
     }).catch(() => {});
-  } else if (changed) {
+  } else if (charMode === '3d') {
+    ensure3d().then(() => {
+      applyCharVisibility();
+      syncCharacter();
+    }).catch(() => {});
+  }
+  if (changed) {
     applyCharVisibility();
   }
 }
 function applyCharVisibility() {
   const eyes = VIEW.mode === 'eyes';
-  const preferChibi = currentOutfit !== 'default';
-  const showChibi = !eyes && charMode === '3d' && chibiReady && (preferChibi || !modelReady);
-  const showModel = !eyes && charMode === '3d' && modelReady && !showChibi;
-  const use3d = showChibi || showModel;
+  const showModel = !eyes && charMode === '3d' && modelReady;
+  const showChibi = !eyes && charMode === '3d' && !showModel && chibiReady;
+  const use3d = showModel || showChibi;
   actor.setVisible(!eyes && !use3d);
   model3d?.setVisible(showModel);
   chibi?.setVisible(showChibi);
@@ -655,12 +677,12 @@ const ROOM_CAM = {
 const FP_PRESETS = {
   observatory:{pos:[8.34,-2.35,9.72],look:[8.34,-2.46,18.5],label:'负一楼'},
   sea_stairs:{pos:[3.61,-2.45,12.96],look:[7,-2.46,13.2],label:'海景楼梯'},
-  living: { pos: [4.7, 1.55, 7.05], look: [7.2, 1.05, 2.1], label: '客厅' },
+  living: { pos: [4.10, 1.55, 6.63], look: [6.50, 1.0, 2.95], label: '客厅' },
   kitchen: { pos: [3.9, 1.55, 3.25], look: [0.8, 1.0, 0.9], label: '厨房' },
   dining: { pos: [0.75, 1.55, 6.95], look: [2.6, 1.0, 4.6], label: '餐厅' },
   her_room: { pos: [8.75, 1.55, 4.15], look: [11.6, 0.95, 1.15], label: '她的房间' },
   corridor: { pos: [12.9, 1.55, 5.0], look: [8.6, 1.2, 5.0], label: '走廊' },
-  bathroom: { pos: [12.85, 1.55, 5.8], look: [11.1, 1.0, 7.4], label: '卫生间' },
+  bathroom: { pos: [12.35, 1.55, 5.86], look: [11.1, 1.0, 7.4], label: '卫生间' },
   laundry: { pos: [9.0, 1.55, 5.8], look: [10.4, 1.0, 7.0], label: '家政间' },
   balcony: { pos: [6.75, 1.66, 7.98], look: [5.8, .83, 12.0], label: '阳台' },
   foyer: { pos: [1.55, 1.55, 6.9], look: [0.15, 1.2, 5.55], label: '玄关' },
@@ -719,10 +741,10 @@ function focusCharacter() {
   VIEW.radius = 5.0;
 }
 
-function updateCamera(dt) {
+function updateCamera(dt, display = state?.her) {
   if (VIEW.mode === 'overview' || VIEW.shot) {
-    if (VIEW.follow && !VIEW.shot && state?.her) {
-      const h = state.her;
+    if (VIEW.follow && !VIEW.shot && display) {
+      const h = display;
       const dp = lastDisplayPos || h.pos;
       VIEW.target.lerp(new THREE.Vector3(dp[0], (h.elev || 0) + 0.8, dp[1]), Math.min(1, dt * 3.2));
     }
@@ -747,7 +769,7 @@ function updateCamera(dt) {
     desiredLook.copy(VIEW.fpPos).add(dir.multiplyScalar(5));
   } else {
     // 她的视角
-    const her = state?.her;
+    const her = display;
     if (her) {
       const facing = (her.facing || 0) * Math.PI / 180;
       const eye = (her.asleep ? 0.86 : 1.22) + (her.elev || 0);
@@ -842,34 +864,7 @@ function clearCharPress() {
 }
 
 function legalDragPoint(p) {
-  const rooms = state?.layout?.rooms;
-  if (!Array.isArray(rooms) || !rooms.length) {
-    return [clamp(p[0], 0.3, 12.9), clamp(p[1], 0.3, 8.7)];
-  }
-  for (const room of rooms) {
-    const [x0, z0, x1, z1] = room.bounds;
-    if (p[0] >= x0 && p[0] <= x1 && p[1] >= z0 && p[1] <= z1) {
-      if (room.id === 'garden' || room.id === 'yard') {
-        // 和房间一样连续跟随鼠标；不要每一步都吸附到最近的菜畦/门口，
-        // 否则拖拽会一跳一跳。服务端 place 会保留这个自由落点。
-        const pad = 0.18;
-        return [
-          Math.min(x1 - pad, Math.max(x0 + pad, p[0])),
-          Math.min(z1 - pad, Math.max(z0 + pad, p[1]))
-        ];
-      }
-      return [p[0], p[1]];
-    }
-  }
-  let best = rooms[0];
-  let bestD = Infinity;
-  for (const room of rooms) {
-    const [x0, z0, x1, z1] = room.bounds;
-    const d = Math.hypot(p[0] - (x0 + x1) / 2, p[1] - (z0 + z1) / 2);
-    if (d < bestD) { bestD = d; best = room; }
-  }
-  const [x0, z0, x1, z1] = best.bounds;
-  return [clamp(p[0], x0 + 0.22, x1 - 0.22), clamp(p[1], z0 + 0.22, z1 - 0.22)];
+  return safePoint(p,state?.layout?.rooms || []) || charDrag?.pos || lastDisplayPos || state.her.pos;
 }
 
 let pickupReceipt=null;
@@ -1026,7 +1021,7 @@ function onClick(e) {
   }
   if (gardenController?.isOpen) {
     if (!clickMoveOn) return;
-    const p = floorPointAt(e);
+    const p = safePoint(floorPointAt(e),state?.layout?.rooms || []);
     if (!p) { toast('点菜园地面，别点房子或围栏'); return; }
     showClickMarker(p);
     playTap();
@@ -1035,7 +1030,7 @@ function onClick(e) {
   }
   if (clickMoveOn) {
     $('info').classList.add('hide');
-    const p = floorPointAt(e);
+    const p = safePoint(floorPointAt(e),state?.layout?.rooms || []);
     if (!p) { toast('点地面，别点墙或家具'); return; }
     showClickMarker(p);
     playTap();
@@ -1297,7 +1292,7 @@ function floorPointAt(e) {
   ndc.y = -(e.clientY / innerHeight) * 2 + 1;
   raycaster.setFromCamera(ndc, camera);
   // 只对地面平面做投影：墙/家具不参与拾取，点到桌面也落到桌脚所在的地面。
-  // 由服务端再做「必须在房间内、离墙 0.22m」的合法化。
+  // 预览与服务端都用 safePoint 避让家具和墙体。
   const hit = raycaster.intersectObject(pickFloor, false)[0];
   if(camera.position.y<-.5){
     const point=raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-deckY),new THREE.Vector3());
@@ -1452,13 +1447,13 @@ function viewDiff(her = state?.her) {
   const facing = Number(her.facing) || 0;
   return Math.abs(((facing - toCam + 540) % 360) - 180);
 }
-function isBackView() {
+function isBackView(her = state?.her) {
   if (charMode !== 'webm' || !state?.her) return false;
   // 「正面」只是待机偏好：站着时看镜头；一旦走路，必须按真实移动方向选背面/侧面，
   // 否则朝远处走时还播正面帧，看起来就是倒着走。
   if (spriteView !== 'free' && !state.her.walking) return false;
   // 进入用 108°，退出用 95°，避免镜头在边界附近抖动时来回切正/背面。
-  return viewDiff() > (lastBackView ? 95 : 108);
+  return viewDiff(her) > (lastBackView ? 95 : 108);
 }
 /** 侧身跑只用在“镜头看到侧面”的区间；正面/背面不再套用左侧跑。 */
 function isSideRun(her = state?.her) {
@@ -1466,6 +1461,17 @@ function isSideRun(her = state?.her) {
   if (VIEW.mode === 'first' || VIEW.mode === 'eyes') return false;
   // 背面奔跑已删除：镜头在背后时用侧跑帧，不再切 back_run。
   return viewDiff(her) >= 48;
+}
+
+let idleCycleIndex = 0;
+let idleCycleAt = 0;
+
+function isSideStand(her = state?.her) {
+  if (!her || her.walking || charMode !== 'webm') return false;
+  if (spriteView !== 'free') return false;
+  if (!actor.hasNativeClip?.('side_idle')) return false;
+  const diff = viewDiff(her);
+  return diff >= 58 && diff <= (lastBackView ? 95 : 108);
 }
 
 function clipFor(her) {
@@ -1489,8 +1495,11 @@ function clipFor(her) {
     if (k === 'garden_till' || k === 'garden_plant' || k === 'garden_harvest') return 'desk_tap';
     return 'idle_look';
   }
-  // 自由视角只在站立/自由落点/行走时用背面；坐着、吃饭、反应等仍保留正面动作。
-  if (isBackView() && her.pose === 'stand' && (her.elev || 0) < 0.2 && (k === 'idle' || k === 'free')) return 'back_idle';
+  // 自由视角只在站立/自由落点/行走时用背面/侧面；坐着、吃饭、反应等仍保留正面动作。
+  if (her.pose === 'stand' && (her.elev || 0) < 0.2 && (k === 'idle' || k === 'free')) {
+    if (isBackView()) return 'back_idle';
+    if (isSideStand(her)) return 'side_idle';
+  }
   const night = (state?.hour ?? 12) >= 19 || (state?.hour ?? 12) < 7;
   switch (k) {
     case 'eat': return (her.activity || '').includes('小鱼干') || state?.life?.eating ? 'eat_snack' : 'eat_rice';
@@ -1521,6 +1530,12 @@ function clipFor(her) {
       if (Number.isFinite(mood) && mood < 40) return 'idle_look';
       const h = [...(her.spot || '')].reduce((n, c) => n + c.charCodeAt(0), 0) + (her.kind || '').length;
       if (Number.isFinite(mood) && mood >= 78 && h % 4 === 0) return 'dance';
+      if (actor.outfit !== 'default' && !SHOT) {
+        const pool = actor.hasNativeClip?.('turn_look')
+          ? ['idle', 'turn_look', 'idle_look', 'idle_hum']
+          : ['idle', 'idle_look', 'idle_hum'];
+        return pool[(h + idleCycleIndex) % pool.length];
+      }
       return h % 7 === 0 ? 'dance' : h % 3 === 0 ? 'idle_hum' : h % 2 === 0 ? 'idle_look' : 'idle';
     }
   }
@@ -1702,9 +1717,9 @@ function showInfo(hs) {
     const isWardrobe = hs.spot === 'wardrobe';
     swapBtn.style.display = isWardrobe ? '' : 'none';
     if (isWardrobe) {
-      const targetId = currentOutfit === 'claude_hoodie' ? 'default' : 'claude_hoodie';
+      const targetId = nextOutfitId(currentOutfit);
       swapBtn.dataset.outfit = targetId;
-      swapBtn.textContent = targetId === 'claude_hoodie' ? '换小黄花卫衣' : '换回蓝白裙';
+      swapBtn.textContent = targetId === 'default' ? '换回蓝白裙' : `换${OUTFIT_SHORT[targetId] || OUTFIT_LABELS[targetId]}`;
     }
   }
   $('info').classList.remove('hide');
@@ -1717,7 +1732,7 @@ $('infoGo').addEventListener('click', () => {
   if (room && spot) act('command', { room, spot });
 });
 $('infoWardrobeSwap')?.addEventListener('click', () => {
-  const targetId = $('infoWardrobeSwap')?.dataset?.outfit || (currentOutfit === 'claude_hoodie' ? 'default' : 'claude_hoodie');
+  const targetId = $('infoWardrobeSwap')?.dataset?.outfit || nextOutfitId(currentOutfit);
   $('info').classList.add('hide');
   pickedOutfit = targetId;
   syncWardrobeUI();
@@ -1739,15 +1754,16 @@ function setBubble(text, ms = 4500) {
   bubbleUntil = Date.now() + ms;
 }
 
-const SNACK_LABELS = Object.freeze({ fish: '小鱼干', chips: '薯片', chocolate: '巧克力', rabbit: '大白兔奶糖' });
-const OUTFIT_LABELS = Object.freeze({ default: '蓝白女仆裙', claude_hoodie: '小黄花卫衣套' });
+const SNACK_LABELS = Object.freeze({ fish: '小鱼干', chips: '薯片', chocolate: '巧克力', rabbit: '大白兔奶糖', seaweed: '海苔', pudding: '布丁' });
+const SNACK_FEELS = Object.freeze({ seaweed: '脆脆的', pudding: '凉的' });
 let pickedDrink = 'cocoa';
 let pickedSnack = 'fish';
-let pickedOutfit = 'claude_hoodie';
+let pickedOutfit = 'song_whale';
 function syncWardrobeUI(life = state?.life) {
-  const activeId = (life?.outfit || currentOutfit) === 'claude_hoodie' ? 'claude_hoodie' : 'default';
+  const rawId = life?.outfit || currentOutfit;
+  const activeId = Object.hasOwn(OUTFIT_LABELS, rawId) ? rawId : 'default';
   const activeName = life?.outfitLabel || OUTFIT_LABELS[activeId] || '蓝白女仆裙';
-  const pickName = OUTFIT_LABELS[pickedOutfit] || '小黄花卫衣套';
+  const pickName = OUTFIT_SHORT[pickedOutfit] || OUTFIT_LABELS[pickedOutfit] || '蓝白裙';
   document.querySelectorAll('[data-outfit-pick]').forEach((b) => {
     const k = b.dataset.outfitPick;
     b.classList.toggle('active', k === pickedOutfit);
@@ -1756,7 +1772,7 @@ function syncWardrobeUI(life = state?.life) {
   });
   const same = pickedOutfit === activeId;
   if ($('btnGoChangeOutfit')) {
-    $('btnGoChangeOutfit').textContent = same ? '正穿着这身' : `她去衣柜换${pickedOutfit === 'claude_hoodie' ? '小黄花卫衣' : '蓝白裙'}`;
+    $('btnGoChangeOutfit').textContent = same ? '正穿着这身' : `她去衣柜换${pickName}`;
     $('btnGoChangeOutfit').disabled = same;
   }
   if ($('btnSwitchOutfit')) {
@@ -1764,7 +1780,7 @@ function syncWardrobeUI(life = state?.life) {
     $('btnSwitchOutfit').disabled = same;
   }
   if ($('wardrobeState')) {
-    $('wardrobeState').textContent = `当前穿着：${activeName} · 衣柜共 2 套`;
+    $('wardrobeState').textContent = `当前穿着：${activeName} · 衣柜共 ${OUTFIT_IDS.length} 套`;
   }
 }
 function syncDrinkAndSnackUI(life = state?.life) {
@@ -1793,8 +1809,10 @@ function syncDrinkAndSnackUI(life = state?.life) {
   if ($('btnGiveSnack')) $('btnGiveSnack').textContent = `递${snackName}给她`;
   if ($('btnTakeSnack')) $('btnTakeSnack').textContent = `她去拿${snackName}吃`;
   if ($('snackState')) {
-    const held = life?.snackLabel ? `正拿在手上吃：${life.snackLabel}` : '没在吃零食';
-    $('snackState').textContent = `${held} · 柜里余 ${total}/${(life?.pantryMax || 6) * 4} 份`;
+    const heldName = life?.snackDesc || (life?.snackLabel ? (SNACK_FEELS[life.snack] ? `${life.snackLabel}（${SNACK_FEELS[life.snack]}）` : life.snackLabel) : '');
+    const held = heldName ? `正拿在手上吃：${heldName}` : '没在吃零食';
+    const slots = Object.keys(SNACK_LABELS).length;
+    $('snackState').textContent = `${held} · 柜里余 ${total}/${(life?.pantryMax || 6) * slots} 份`;
   }
 }
 document.querySelectorAll('.her-panel details.house-tea').forEach((det) => {
@@ -1844,7 +1862,7 @@ $('talkInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendT
 const visitLower=document.createElement('button');visitLower.type='button';visitLower.textContent='去 -1 楼';
 visitLower.addEventListener('click',()=>setMode('first','observatory'));
 document.querySelector('#cams').append(visitLower);
-const inviteLower=document.createElement('button');inviteLower.type='button';inviteLower.className='act';inviteLower.style.gridColumn='1 / -1';inviteLower.textContent=`请${petName()}去海底窗前`;
+const inviteLower=document.createElement('button');inviteLower.type='button';inviteLower.className='act';inviteLower.dataset.inviteLower='1';inviteLower.style.gridColumn='1 / -1';inviteLower.textContent=`请${petName()}去海底窗前`;
 inviteLower.addEventListener('click',()=>act('command',{room:'observatory',spot:'window'}));
 document.querySelector('[data-act=invite_sea]')?.after(inviteLower);
 document.querySelectorAll('#cams button[data-cam]').forEach((b) => {
@@ -2118,57 +2136,75 @@ function frame(now) {
   const dt = Math.min(0.06, (now - prevT) / 1000);
   prevT = now;
   gardenController?.tick(now);
-  world.yue.frame(now,VIEW.mode,camera.position);
   updateOpenView(dt);
-  updateCamera(dt);
-
-  const her = state?.her;
-  if (her) {
-    let displayPos = her.pos;
-    if (walkPredict && her.walking) {
-      const elapsed = Math.max(0, (performance.now() - walkPredict.at) / 1000);
-      displayPos = advanceRoute(walkPredict.points, walkPredict.start, walkPredict.speed * elapsed);
+  const dragging = !!charDrag?.active;
+  if (placeHold && now >= placeHold.until) placeHold = null;
+  let her = state?.her;
+  if (her && (her.walking || dragging || placeHold)) {
+    let pos = her.pos, facing = her.facing;
+    if (dragging) pos = charDrag.pos;
+    else if (placeHold) pos = placeHold.pos;
+    else if (walkPredict) {
+      const {points,start,speed,at}=walkPredict;
+      const distance=speed*Math.max(0,(now-at)/1000);
+      pos = advanceRoute(points,start,distance);
+      const ahead = advanceRoute(points,start,distance+.015);
+      if (Math.hypot(ahead[0]-pos[0],ahead[1]-pos[1])>.001)
+        facing=Math.atan2(ahead[0]-pos[0],pos[1]-ahead[1])*180/Math.PI;
     }
-    const dragging = !!charDrag?.active;
-    if (dragging) displayPos = charDrag.pos;
-    else if (placeHold && performance.now() < placeHold.until) displayPos = placeHold.pos;
-    const walkingNow = her.walking && !dragging && !placeHold;
-    lastDisplayPos = displayPos;
-    const backNow = isBackView();
-    // 镜头从正面转到侧面时，虽然背面状态没变，也要切到侧跑帧。
-    const viewZone = her.walking ? (isSideRun(her) ? 'side' : 'front') : (backNow ? 'back' : 'front');
+    // Props, door, camera and model use one interpolated pose. Never mutate the snapshot.
+    her={...her,pos,facing,elev:floorLevel(...pos),pose:'stand',walking:her.walking&&!dragging&&!placeHold};
+  }
+  if (her) lastDisplayPos=her.pos;
+  updateCamera(dt,her);
+  world.yue.frame(now,VIEW.mode,camera.position,her);
+  if (her) {
+    const displayPos=her.pos, displayElev=her.elev||0, walkingNow=her.walking;
+    const backNow = isBackView(her);
+    const sideStandNow = !her.walking && isSideStand(her);
+    // 镜头从正面转到侧面时，虽然背面状态没变，也要切到侧跑/侧站帧。
+    const viewZone = her.walking ? (isSideRun(her) ? 'side' : 'front') : (backNow ? 'back' : (sideStandNow ? 'side' : 'front'));
     if (viewZone !== lastViewZone) {
       lastViewZone = viewZone;
       if (!dragging && !placeHold) syncCharacter();
     }
+    if (!SHOT && actor.outfit !== 'default' && !her.walking && !her.asleep && !dragging && !placeHold && (her.kind === 'idle' || !her.kind)) {
+      if (!idleCycleAt) idleCycleAt = now;
+      else if (now - idleCycleAt >= 18000) {
+        idleCycleAt = now;
+        idleCycleIndex = (idleCycleIndex + 1) % 12;
+        syncCharacter();
+      }
+    }
     lastBackView = backNow;
     world.updateCutaway(camera.position, new THREE.Vector3(displayPos[0], 1, displayPos[1]), VIEW.mode !== 'first' && VIEW.mode !== 'eyes');
     const facing = (her.facing || 0) * Math.PI / 180;
-    gardenController?.updateCharacter(dragging || placeHold || VIEW.mode === 'eyes' ? { ...her, gardenWork: null } : her, { x: displayPos[0], y: her.elev || 0, z: displayPos[1] }, facing);
-    // run_hurry 原片是“朝左跑”：只有侧面跑时按屏幕横向速度决定是否镜像；
-    // 正面/背面/待机不镜像，避免左右脸和朝向突然翻面。
+    gardenController?.updateCharacter(dragging || placeHold || VIEW.mode === 'eyes' ? { ...her, gardenWork: null } : her, { x: displayPos[0], y: displayElev, z: displayPos[1] }, facing);
+    // run_hurry / side_idle 原片是“朝左”：侧面跑或自由视角侧身站立时按屏幕横向朝向决定是否镜像；
+    // 正面/背面/正对待机不镜像，避免左右脸和朝向突然翻面。
     let flip = false;
-    if (charMode === 'webm' && isSideRun(her) && !dragging && !placeHold) {
+    if (charMode === 'webm' && (isSideRun(her) || sideStandNow) && !dragging && !placeHold) {
       camera.updateMatrixWorld();
       const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
       const move = new THREE.Vector3(Math.sin(facing), 0, -Math.cos(facing));
       flip = move.dot(right) > 0.02;
     }
     actor.update(dt, camera, {
-      pos: displayPos, elev: her.elev || 0, walking: walkingNow, flip,
-      view: viewZone, kind: her.kind, asleep: her.asleep, clip: actor.current
+      pos: displayPos, elev: displayElev, walking: walkingNow, flip,
+      view: viewZone, kind: her.kind, asleep: her.asleep, clip: actor.current,
+      hour: state?.hour ?? 14, lampOn: state?.env?.lamp !== false, sunPos: world.sun?.position || null
     });
     const pose = {
-      pos: displayPos, elev: her.elev, pose: her.pose, kind: her.kind, walking: walkingNow,
+      pos: displayPos, elev: displayElev, pose: her.pose, kind: her.kind, walking: walkingNow,
       facing: her.facing, asleep: her.asleep, activity: her.activity, runStyle: her.runStyle
     };
     if (modelReady && model3d) {
       model3d.setPose(pose);
-      model3d.update(dt, camera, { mode: VIEW.mode, lookAtCamera: !walkingNow && !her.gardenWork });
+      model3d.update(dt, camera, { mode: VIEW.mode, lookAtCamera: !walkingNow && !her.gardenWork && her.spot === "free" });
     }
-    if (chibiReady && chibi && (!modelReady || currentOutfit !== 'default')) {
+    if (chibiReady && chibi && !modelReady) {
       chibi.setPose(pose);
-      chibi.update(dt, camera, { mode: VIEW.mode, lookAtCamera: !walkingNow && !her.gardenWork });
+      chibi.update(dt, camera, { mode: VIEW.mode, lookAtCamera: !walkingNow && !her.gardenWork && her.spot === "free" });
     }
     applyCharVisibility();
   }
@@ -2182,7 +2218,7 @@ function frame(now) {
       const bp = lastDisplayPos || state.her.pos;
       const p = new THREE.Vector3(
         bp[0],
-        (state.her.elev || 0) + (state.her.asleep ? 0.75 : 1.72),
+        (her.elev || 0) + (her.asleep ? 0.75 : 1.72),
         bp[1]
       );
       p.project(camera);
@@ -2347,7 +2383,7 @@ async function boot() {
     // A QQ room photograph can now be taken while she is outdoors. Build the
     // same garden without mounting controls, polling, or triggering any actions.
     let gardenShot = null;
-    if (state?.her?.room === 'garden' || state?.her?.room === 'yard' || INITIAL_ROOM === 'garden') {
+    if (SHOT_VIEW === 'overview' || state?.her?.room === 'garden' || state?.her?.room === 'yard' || INITIAL_ROOM === 'garden') {
       gardenShot = createGardenWorld(world, renderer, { quality: tier });
       const timeout = new AbortController();
       const timer = setTimeout(() => timeout.abort(), 3500);
@@ -2455,22 +2491,21 @@ async function boot() {
       if (her) {
         gardenShot?.updateCharacter(her, { x: her.pos[0], y: her.elev || 0, z: her.pos[1] }, (her.facing || 0) * Math.PI / 180);
         gardenShot?.animateCharacter(performance.now());
-        actor.update(0.016, camera, { pos: her.pos, elev: her.elev || 0, walking: false, flip: false, view: 'front', kind: her.kind, asleep: her.asleep });
-        if (charMode === '3d' && currentOutfit !== 'default' && chibi && chibiReady) {
-          chibi.setOutfit?.(currentOutfit);
-          chibi.setPose({ pos: her.pos, elev: her.elev, pose: her.pose, kind: her.kind, walking: false, facing: her.facing, asleep: her.asleep, activity: her.activity });
-          chibi.setVisible(true);
-          model3d?.setVisible(false);
-          chibi.update(0.016, camera, { mode: 'overview', lookAtCamera: !her.gardenWork });
-        } else if (charMode === '3d' && modelReady && model3d) {
+        actor.update(0.3, camera, {
+          pos: her.pos, elev: her.elev || 0, walking: false, flip: false, view: 'front', kind: her.kind, asleep: her.asleep,
+          hour: state?.hour ?? 14, lampOn: state?.env?.lamp !== false, sunPos: world.sun?.position || null
+        });
+        if (charMode === '3d' && modelReady && model3d) {
+          await model3d.setOutfit?.(currentOutfit);
           model3d.setPose({ pos: her.pos, elev: her.elev, pose: her.pose, kind: her.kind, walking: false, facing: her.facing, asleep: her.asleep, activity: her.activity });
           model3d.setVisible(true);
           chibi?.setVisible(false);
-          model3d.update(0.016, camera, { mode: 'overview', lookAtCamera: !her.gardenWork });
+          model3d.update(0.3, camera, { mode: 'overview', lookAtCamera: !her.gardenWork && her.spot === "free" });
         } else if (charMode === '3d' && chibi && chibiReady) {
+          chibi.setOutfit?.(currentOutfit);
           chibi.setPose({ pos: her.pos, elev: her.elev, pose: her.pose, kind: her.kind, walking: false, facing: her.facing, asleep: her.asleep, activity: her.activity });
           chibi.setVisible(true);
-          chibi.update(0.016, camera, { mode: 'overview', lookAtCamera: !her.gardenWork });
+          chibi.update(0.3, camera, { mode: 'overview', lookAtCamera: !her.gardenWork && her.spot === "free" });
         }
         world.updateCutaway(camera.position, new THREE.Vector3(her.pos[0], 1, her.pos[1]), true);
       }

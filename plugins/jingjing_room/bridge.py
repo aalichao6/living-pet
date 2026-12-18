@@ -95,6 +95,19 @@ def memory_snapshot(memory):
     return "\n".join([*(f"- [{v['ts']}] {v['text']}" for v in selected),
                       memory._handnote_text(),memory._history_text()]).strip()
 
+def memory_parts(memory):
+    build_sec=getattr(memory,"memory_sections",None)
+    if callable(build_sec):
+        try:
+            res=build_sec(include_candidates=False)
+            if isinstance(res,dict):
+                return {"front_pins":str(res.get("front_pins") or "").strip(),
+                        "dynamic_pins":str(res.get("dynamic_pins") or "").strip(),
+                        "tail":str(res.get("tail") or "").strip()}
+        except Exception:
+            pass
+    return {"front_pins":"","dynamic_pins":"","tail":memory_snapshot(memory)}
+
 async def respond(context,conv,turns,message,activity_name):
     memory=plugin(context,"memory")
     provider=await context.get_using_provider_async(OWNER_ORIGIN)
@@ -105,9 +118,11 @@ async def respond(context,conv,turns,message,activity_name):
         raise LookupError("当前 QQ 人设、聊天模型或记忆服务尚未就绪。")
     descriptions={"watching":"B站播放器已确认实播","opening":"正在打开播放器","browsing":"正在浏览B站",
                   "working":"正在工作区做东西","letter":"正在写信","idle":"在屋里自由活动"}
-    prompt=(persona["prompt"]+"\n你和同一个主人正在海底观景屋私聊。近期QQ和房间对话带有来源标记。"
-            "旧对话只用于接话。本入口只聊天。当前活动："+descriptions[activity_name]+
-            "。以下是已有记忆和旧事，日期指发生时间。\n"+memory_snapshot(memory))
+    mem=memory_parts(memory)
+    room_intro=("你和同一个主人正在海底观景屋私聊。近期QQ和房间对话带有来源标记。"
+                "旧对话只用于接话。本入口只聊天。当前活动："+descriptions[activity_name]+"。")
+    prompt="\n\n".join(part for part in (
+        mem["front_pins"],persona["prompt"],mem["dynamic_pins"],room_intro,mem["tail"]) if part)
     reply=await provider.text_chat(prompt=message,contexts=contexts(history(conv),turns),
                                    system_prompt=with_clock_prompt(prompt),func_tool=None,request_max_retries=1)
     text=(getattr(reply,"completion_text","") or "").strip()

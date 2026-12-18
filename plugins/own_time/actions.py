@@ -35,7 +35,7 @@ TOOLS = {
     "bili_continue": Tool("bili", "run_autonomous", "接着看刚试完的 B 站视频"),
     "bili_check_inbox": Tool("bili", "run_inbox_autonomous", "看 B 站收件箱并选择回复", "kind"),
     "web_research": Tool("workspace", "run_web_research", "查公开网页", "query"),
-    "room_activity": Tool("jingjing_room","run_room_activity","在家活动","action target"),
+    "room_activity": Tool("jingjing_room","run_room_activity","在家活动","action target wait"),
     "workspace_work": Tool("workspace", "run_local_work", "在工作区做东西", "goal"),
     "bili_look": Tool("bili", "look_now", "看 B 站预览画面", "bvid", ("我看到的画面",)),
     "bili_comments": Tool("bili", "read_comments_now", "看 B 站评论区", "bvid limit", ("【B站评论区】",)),
@@ -72,6 +72,19 @@ TOOLS = {
 READ_ONLY = frozenset({"read_diary", "read_qzone", "read_qzone_comments", "bili_look", "bili_comments", "recall",
                        "look_at_my_sea", "numen_vision", "list_stickers", "view_sticker", "read_manual",
                        "read_from_mom", "browse_album", "browse_materials"})
+# 只认各个旧式只读工具明确返回的空查询结果。上游异常和访问限制另算。
+NO_MATCH = {
+    "read_qzone": ("空间里好像还没发过说说。",),
+    "read_from_mom": ("信纸还是空的", "娘还没写过"),
+    "read_qzone_comments": ("空间里还没发过说说。",),
+    "browse_album": ("画册里还是空的",),
+    "browse_materials": ("素材库里还是空的", "素材库里没翻到"),
+    "look_at_my_sea": ("识海是空的",),
+    "list_stickers": ("表情包库是空的。", "这个情绪下没有图。"),
+    "view_sticker": ("没找到这张图。", "这一类里没有图。"),
+    "read_manual": ("手册是空的", "手册里没找到"),
+    "recall": ("记忆库还是空的。", "记忆里没有「", "记忆里没有带「"),
+}
 EMPTY = {
     "read_qzone": ("空间里好像还没", "翻空间失败"),
     "read_from_mom": ("信纸还是空的", "娘还没写过"),
@@ -114,6 +127,80 @@ def sticker_path(name):
     return path
 
 
+_DSML_INVOKE = re.compile(r"invoke\s+name=\"([^\"]*)\"[^>]*>(.*?)</[^<>]*?invoke\s*>", re.S)
+_DSML_PARAM = re.compile(r"parameter\s+name=\"([^\"]*)\"[^>]*>(.*?)</[^<>]*?parameter\s*>", re.S)
+_ASCII_INT = re.compile(r"\d+", re.ASCII)
+
+
+def _validate_choice_dict(data):
+    if not isinstance(data, dict):
+        return None
+    action = data.get("action")
+    if action in ("stop", "resume") and set(data) == {"action"}:
+        return action, None, None
+    if action == "pick" and set(data) == {"action", "tool", "args"}:
+        return action, data["tool"], data["args"]
+    return None
+
+
+def _salvage_choice_json(text, object_from_pairs):
+    decoder = json.JSONDecoder(object_pairs_hook=object_from_pairs)
+    found = []
+    pos = 0
+    length = len(text)
+    while pos < length:
+        idx = text.find("{", pos)
+        if idx < 0:
+            break
+        try:
+            obj, end = decoder.raw_decode(text, idx)
+        except ValueError:
+            pos = idx + 1
+            continue
+        parsed = _validate_choice_dict(obj)
+        if parsed is not None:
+            found.append(parsed)
+            pos = end
+        else:
+            pos = idx + 1
+    return found[0] if len(found) == 1 else None
+
+
+def _salvage_choice_dsml(text, object_from_pairs):
+    blocks = _DSML_INVOKE.findall(text or "")
+    if len(blocks) != 1:
+        return None
+    name, body = blocks[0]
+    params = {}
+    for key, value in _DSML_PARAM.findall(body):
+        if key in params:
+            return None
+        params[key] = value.strip()
+    act = params.pop("action", "").strip().lower()
+    nm = name.strip()
+    if act in ("stop", "resume") or nm.lower() in ("stop", "resume"):
+        return (act if act in ("stop", "resume") else nm.lower()), None, None
+    tool = params.pop("tool", "").strip() or nm
+    if tool not in TOOLS:
+        return None
+    args = {}
+    raw_args = params.pop("args", "")
+    if raw_args:
+        try:
+            loaded = json.loads(raw_args, object_pairs_hook=object_from_pairs)
+        except ValueError:
+            return None
+        if not isinstance(loaded, dict):
+            return None
+        args.update(loaded)
+    for k, v in params.items():
+        if k in ("limit", "seconds", "friends_only") and _ASCII_INT.fullmatch(v):
+            args[k] = int(v)
+        else:
+            args[k] = v
+    return "pick", tool, args
+
+
 def parse_choice(text):
     text = text.strip()
     if text.startswith("```") and text.endswith("```"):
@@ -125,14 +212,21 @@ def parse_choice(text):
             raise ValueError("duplicate_keys")
         return value
 
-    data = json.loads(text, object_pairs_hook=object_from_pairs)
+    try:
+        data = json.loads(text, object_pairs_hook=object_from_pairs)
+    except ValueError:
+        salvaged = _salvage_choice_json(text, object_from_pairs)
+        if salvaged is not None:
+            return salvaged
+        dsml = _salvage_choice_dsml(text, object_from_pairs)
+        if dsml is not None:
+            return dsml
+        raise ValueError("invalid_choice")
     if not isinstance(data, dict):
         raise ValueError("expected_object")
-    action = data.get("action")
-    if action in ("stop", "resume") and set(data) == {"action"}:
-        return action, None, None
-    if action == "pick" and set(data) == {"action", "tool", "args"}:
-        return action, data["tool"], data["args"]
+    parsed = _validate_choice_dict(data)
+    if parsed is not None:
+        return parsed
     raise ValueError("invalid_choice")
 
 
@@ -242,24 +336,36 @@ def make_choice(tool, args, today, *, sample=None):
         identity = (tool, normal(focus))
     elif tool == "room_activity":
         action,target=args.get("action",""),args.get("target","")
-        if action not in {"window","boil","brew","brew_cocoa","make_tea","make_cocoa","sip","tea_window","cocoa_window","serve_owner","take_snack","eat_snack","snack_eat","change_outfit","switch_outfit","stop","wake","sleep","garden_care","whale_lamp","lamp_on","lamp_off","go","clip","look","recall","remember","status"} or len(target)>120:
+        if args.get("wait","finish") not in ("finish","check"):
+            raise ValueError("invalid_room_wait")
+        if action not in {"window","boil","brew","brew_cocoa","make_tea","make_cocoa","sip","tea_window","cocoa_window","serve_owner","take_snack","eat_snack","snack_eat","change_outfit","switch_outfit","stop","wake","sleep","toilet","use","garden_care","garden_resume","garden_drop","whale_lamp","lamp_on","lamp_off","go","clip","look","recall","remember","status"} or len(target)>120:
             raise ValueError("invalid_room_action")
+        if action=="use" and not re.fullmatch(r"[a-z_]+/[a-z0-9_]+",target):
+            raise ValueError("invalid_room_use")
+        if action in ("garden_resume","garden_drop") and not re.fullmatch(r"garden-[1-9][0-9]{0,18}",target):
+            raise ValueError("invalid_garden_target")
         if action in ("take_snack","snack_eat"):
-            target={"小鱼干":"fish","薯片":"chips","巧克力":"chocolate","大白兔奶糖":"rabbit","大白兔":"rabbit","奶糖":"rabbit"}.get(target,target)
-            if target not in {"fish","chips","chocolate","rabbit"}:
+            target={
+                "小鱼干":"fish","薯片":"chips","巧克力":"chocolate","大白兔奶糖":"rabbit","大白兔":"rabbit","奶糖":"rabbit",
+                "海苔":"seaweed","脆海苔":"seaweed","脆脆的海苔":"seaweed","海苔（脆脆的）":"seaweed","海苔片":"seaweed","烤海苔":"seaweed","紫菜":"seaweed",
+                "布丁":"pudding","凉布丁":"pudding","凉的布丁":"pudding","布丁（凉的）":"pudding","焦糖布丁":"pudding","小布丁":"pudding",
+            }.get(target.strip(), target.strip().lower())
+            if target not in {"fish","chips","chocolate","rabbit","seaweed","pudding"}:
                 raise ValueError("invalid_snack_target")
             args["target"]=target
         if action in ("change_outfit","switch_outfit"):
             target={
                 "原版":"default","原来":"default","原来那套":"default","蓝白":"default","蓝白裙":"default","女仆裙":"default","蓝白女仆裙":"default","original":"default","maid":"default",
                 "新衣服":"claude_hoodie","卫衣":"claude_hoodie","小黄花":"claude_hoodie","小黄花卫衣":"claude_hoodie","小黄花卫衣套":"claude_hoodie","米白卫衣":"claude_hoodie","claude":"claude_hoodie","hoodie":"claude_hoodie","new":"claude_hoodie",
+                "雪落鲸背":"snow_whale","冬夜暖光":"snow_whale","雪落鲸背（冬夜暖光）":"snow_whale","雪落鲸背(冬夜暖光)":"snow_whale","冬装":"snow_whale","冬日雪花":"snow_whale","冬日雪花套":"snow_whale","雪花冬装":"snow_whale","蓝白冬装":"snow_whale","毛绒冬装":"snow_whale","贝雷帽冬装":"snow_whale","winter":"snow_whale","snow":"snow_whale","winter_snow":"snow_whale","snow_whale":"snow_whale",
+                "春和景明-百褶藏鲸":"song_whale","春和景明·百褶藏鲸":"song_whale","春和景明百褶藏鲸":"song_whale","百褶藏鲸":"song_whale","春和景明":"song_whale","宋韵寻鲸":"song_whale","宋韵寻鲸（春和景明）":"song_whale","宋韵寻鲸(春和景明)":"song_whale","汉服":"song_whale","宋制汉服":"song_whale","宋制":"song_whale","宋韵":"song_whale","褙子":"song_whale","花灯汉服":"song_whale","古装":"song_whale","song_whale":"song_whale","song_hanfu":"song_whale","hanfu":"song_whale","song":"song_whale",
             }.get(target.strip(), target.strip().lower())
-            if target not in {"default","claude_hoodie"}:
+            if target not in {"default","claude_hoodie","snow_whale","song_whale"}:
                 raise ValueError("invalid_outfit_target")
             args["target"]=target
         args["action"]=action
         identity=(tool,action,target)
-        label += " · "+action+(f"({target})" if target and action in ("take_snack","snack_eat","change_outfit","switch_outfit") else "")
+        label += " · "+action+(f"({target})" if target and action in ("use","take_snack","snack_eat","change_outfit","switch_outfit","garden_resume","garden_drop") else "")
     elif tool == "workspace_work":
         goal = args.get("goal", "")
         if not 1 <= len(goal) <= 200 or not any(c.isalnum() for c in goal) or any(
@@ -316,6 +422,15 @@ class Outcome:
     detail: str = ""
     evidence: str = ""
     diary_day: str = ""
+    cause: str = ""
+
+    def __post_init__(self):
+        if self.status not in ("done", "idle", "partial", "uncertain"):
+            raise ValueError("invalid_tool_status")
+        if self.cause not in ("completed", "progress", "empty", "declined", "waiting", "guard",
+                               "foreground", "technical", "unconfirmed"):
+            object.__setattr__(self, "cause", {"done":"completed","partial":"progress",
+                                               "idle":"waiting","uncertain":"unconfirmed"}[self.status])
 
 
 async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=(), playback_request=None):
@@ -328,11 +443,11 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
         value = await method(event.own_time, **args)
         status = value.get("status")
         if status not in ("done", "partial", "idle", "uncertain"):
-            return Outcome("idle", "联网未返回可核对的状态")
-        return Outcome(status, value["reason"], excerpt(value.get("detail", ""), 1000))
+            return Outcome("idle", "工具没有返回可核对的状态", cause="technical")
+        return Outcome(status, value["reason"], excerpt(value.get("detail", ""), 1000), cause=value.get("cause"))
     if choice.tool == "bili_check_inbox":
         value = await method(event, **args)
-        return Outcome(value["status"], value["reason"])
+        return Outcome(value["status"], value["reason"], cause=value.get("cause"))
     if choice.tool in ("bili_browse", "bili_continue"):
         if playback_request is not None:
             args["request_id"] = playback_request
@@ -343,8 +458,15 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
             if type(count) is int and count >= 0:
                 counts.append(f"{name}{count}条")
 
-        def bili_outcome(status, reason, detail=""):
-            return Outcome(status, reason, detail, "，".join(counts))
+        def bili_outcome(status, reason, detail="", cause=""):
+            state = value.get("status")
+            if value.get("uncertain"):
+                cause = "unconfirmed"
+            elif state in ("failed_silent", "model_output_invalid", "close_incomplete", "invalid_selection"):
+                cause = "technical"
+            elif state in ("paused", "interrupted", "stopped"):
+                cause = "foreground"
+            return Outcome(status, reason, detail, "，".join(counts), cause=cause)
 
         played = bool(value.get("played"))
         progress = played or value.get("reads") or value.get("interacted")
@@ -363,7 +485,9 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
             return bili_outcome("partial" if progress else "idle", reason, media)
         if played:
             return bili_outcome("done" if status == "finished" else "partial", "官网播放器实际播放", media)
-        reason = {"public_access_blocked": "公开访问受限，没有读到可用材料",
+        reason = {"failed_silent": "B 站处理发生异常",
+                  "model_output_invalid": "B 站选片模型没有返回有效决定",
+                  "public_access_blocked": "公开访问受限，没有读到可用材料",
                   "partial_access_blocked": "已保留公开材料；部分字段受限，这轮停止请求",
                   "paused": "先停下来回复主人，可以续原轮",
                   "busy": "已有 B 站任务正在运行或暂停，实播安排仍待处理",
@@ -383,6 +507,8 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
             return bili_outcome("done", "完成这一轮公开阅读", ", ".join(value.get("bvids", ())))
         if value.get("reads"):
             return bili_outcome("partial", reason or "读到部分公开材料", ", ".join(value.get("bvids", ())))
+        if status == "finished" and value.get("candidates") == 0:
+            return bili_outcome("done", "查询结束，没有候选，也没有阅读或播放", cause="empty")
         return bili_outcome("idle", reason or ("只取得候选，没读到可用材料" if value.get("candidates") else "这轮没有读到可用材料"))
     if choice.tool == "post_qzone" and args.get("image"):
         args["image"] = str(sticker_path(args["image"]))
@@ -391,15 +517,20 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
     value = await method(event, **args)
     detail_limit = 6000 if choice.tool in ("read_qzone_comments", "bili_comments", "browse_album", "browse_materials") else 2000
     if not isinstance(value, str) or not (detail := excerpt(value.strip(), detail_limit)):
-        return Outcome("idle", "工具没有返回可用内容")
+        return Outcome("idle", "工具没有返回可用内容", cause="technical")
+    if (choice.tool == "write_to_mom" and detail.startswith(("信未投。","这封刚写过"))
+            or choice.tool == "write_diary" and detail.startswith("日记未写。")):
+        return Outcome("idle", detail, detail, cause="guard")
+    if detail.startswith(NO_MATCH.get(choice.tool, ())):
+        return Outcome("done", "查询完成，没有匹配结果", detail, cause="empty")
     if choice.tool == "read_diary":
         day = args["day"]
         header, sep, body = value.partition("\n\n")
         if header.startswith(f"（下面是 {day} 那天的日记原文，") and sep and body.strip():
             return Outcome("done", "已读到日记正文", detail, "已读，暂无摘要", day)
-        if detail == f"{day} 那天没写日记。" or (sep and not body.strip()):
-            return Outcome("idle", "此次没有取得日记正文")
-        return Outcome("idle", "日记读取未获确认")
+        if detail == f"{day} 那天没写日记。" or (header.startswith(f"（下面是 {day} 那天的日记原文，") and sep and not body.strip()):
+            return Outcome("done", "已查询当天日记，没有可读正文", cause="empty")
+        return Outcome("idle", "日记读取未获确认", cause="technical")
     if choice.tool == "paint_picture" and detail.startswith("画好了：《"):
         first_line = detail.splitlines()[0]
         if "已把这张画发给爹看了" in first_line:
@@ -432,6 +563,10 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
         evidence = f"已收进素材库｜画面：{summary}" if summary else "已收进素材库"
         return Outcome("done", "已收进素材库并完成看图识别", detail, evidence)
     success = spec.success
+    if (choice.tool in ("post_qzone","reply_comment","send_sticker","say_to_owner",
+                        "bili_comment","bili_reply","mark_screen")
+            and detail.startswith(success) and not getattr(event.own_time,"delivery_confirmed",False)):
+        return Outcome("uncertain", "只有文字提示，未取得对应的发送回执，先核对再决定")
     if choice.tool == "reply_comment" and detail.startswith((
         "留言结果待确认",
         "同一说说和评论的留言正在发送或待核对",
@@ -446,12 +581,29 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
         return Outcome("uncertain", "空间说说结果待核对，别重发", detail)
     if choice.tool == "drawer":
         action = args["action"]
+        if ((action == "list" and detail.startswith("抽屉是空的。")) or
+                (action == "read" and detail == f"抽屉里没有「{args['name']}」。")):
+            return Outcome("done", "查询了抽屉，没有匹配笔记", cause="empty")
+        if detail.startswith("没写成："):
+            return Outcome("idle", "抽屉读写异常", cause="technical")
         if action in ("write", "append"):
             success = ("写好了：",)
         elif action == "list":
             success = ("抽屉里有 ",)
         elif detail.startswith(("抽屉里没有", "没写成", "只能放在", "名字只能")):
             return Outcome("idle", "抽屉没有可读内容", detail)
+    if choice.tool == "say_to_owner" and not detail.startswith(success):
+        flag = getattr(event.own_time, "qq_delivery", "")
+        if flag == "failed":
+            return Outcome("idle", "QQ 桥接明确返回发送失败", cause="technical")
+        if flag == "unknown":
+            return Outcome("uncertain", "QQ 发送待核对，别重发")
+        return Outcome("idle", "当前条件不允许再次发送", detail, cause="guard")
+    if (choice.tool == "read_qzone_comments" and detail.startswith("无法确认当前空间登录账号")):
+        return Outcome("idle", "无法确认当前空间账号，未读取", cause="guard")
+    if detail.startswith(("翻空间失败", "读评论失败", "没拿到说说列表", "识海暂时画不出来",
+                          "手册文件不见了", "写日记失败", "发表情包失败", "发说说失败")):
+        return Outcome("idle", "工具返回读取或执行错误", cause="technical")
     if (success and not detail.startswith(success)) or detail.startswith(EMPTY.get(choice.tool, ())):
-        return Outcome("idle", "工具没有完成所选事项", detail)
+        return Outcome("idle", "条件不满足或未取得完成回执", detail)
     return Outcome("done", "工具已返回结果", detail)

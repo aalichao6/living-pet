@@ -12,8 +12,8 @@ export const lowerRooms=[
 ];
 export const lowerSpots={
   observatory:{
-    window:{pos:[8.25,9.94],pose:'stand',facing:180,label:'负一楼全景窗前',access:'deep_window'},
-    bench:{pos:[10.92,11.4],pose:'sit',facing:165,elev:.48,label:'海底观景厅长椅',access:'deep_bench'}
+    window:{pos:[8.25,13.50],pose:'stand',facing:180,label:'负一楼全景窗前',access:'deep_window'},
+    bench:{pos:[10.92,11.4],pose:'sit',facing:180,elev:.495,label:'海底观景厅长椅',access:'deep_bench'}
   },
   sea_stairs:{landing:{pos:[3.62,13.03],pose:'stand',facing:90,label:'海景楼梯下层平台',access:'deep_landing'}}
 };

@@ -3,7 +3,7 @@
 信纸：./home/
 - 她写：write_to_mom(text)  → 追加一节「她写给娘」
 - 她读：read_from_mom()     → 只取娘写的那些节（最近若干段）
-- 家人那边也读写同一个信件文件。
+- 对端由角色自己读写同一个文件。
 
 规矩（代码里也拦着）：
 - 只认主人私聊（她本体在 QQ 上跟主人说话时才写）；
@@ -16,6 +16,8 @@ import asyncio
 import io
 import os
 import random
+import uuid
+from data.plugins._jingjing_access import qq_private, owner_action
 import time
 
 from astrbot.api import llm_tool, star
@@ -35,7 +37,8 @@ _last_text = ""
 def _read() -> str:
     if not os.path.isfile(LETTER):
         return ""
-    return io.open(LETTER, encoding="utf-8").read()
+    with io.open(LETTER, encoding="utf-8") as stream:
+        return stream.read()
 
 
 def _write(text: str) -> None:
@@ -185,6 +188,7 @@ class Main(star.Star):
     def __init__(self, context: star.Context) -> None:
         self.context = context
         self._task = None
+        self.draft_notice = ""
 
 
     async def initialize(self) -> None:
@@ -260,14 +264,23 @@ class Main(star.Star):
                 + "\n同一件事别再写一遍——换一件，或者干脆回 NO。"
             )
         try:
-            resp = await provider.text_chat(prompt=ask, system_prompt=_persona(), contexts=[])
+            resp = await provider.text_chat(prompt=ask+"\n信纸每封最多600字。超长只尝试保留未投草稿。", system_prompt=_persona(), contexts=[])
             text = (getattr(resp, "completion_text", "") or "").strip()
         except Exception:
             return
         if not text or text.upper().startswith("NO"):
             return
 
-        body = _clean_letter(text)[:MAX_CHARS]
+        body = _clean_letter(text)
+        if not body:
+            return
+        if len(body)>MAX_CHARS:
+            await self._save_draft(body)
+            return
+        if _count_today() >= MAX_PER_DAY or time.time()-_last_letter_ts()<MIN_GAP:
+            return
+        if pending != _unanswered_mom_letter():
+            return
         stamp = time.strftime("%Y-%m-%d %H:%M")
         tag = "她写给娘"
         if pending:
@@ -276,15 +289,39 @@ class Main(star.Star):
                 tag = f"她回娘（回 {when}）"
         _write(f"\n## {stamp} · {tag}\n\n{body}\n")
 
-    def _is_owner(self, event) -> bool:
+    async def _save_draft(self, body):
+        """仅定时写信产生的超长稿。用现有工作区的独占新建和审计，不向信纸投递。"""
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        name = f"未投信稿-{stamp}-{uuid.uuid4().hex[:12]}.md"
+        self.draft_notice = f"自动写信产生{len(body)}字，超过600字，未投。"
         try:
-            return str(event.get_sender_id()) == OWNER and event.is_private_chat()
+            from data.plugins.workspace.files import Budget, TurnReads
+            star_info = self.context.get_registered_star("workspace")
+            if not getattr(star_info, "activated", False):
+                self.draft_notice += "工作区未启用，草稿未存。"
+                return
+            result = await asyncio.to_thread(star_info.star_cls.writes.run_result,
+                "file_write", name, Budget(), TurnReads(), content=body, autonomous=True)
+            if result.committed:
+                self.draft_notice += "已在工作区留下草稿 "+name
+                if not result.audited:
+                    self.draft_notice += "，审计未完成，别重复写。"
+            elif result.uncertain:
+                self.draft_notice += "草稿待核对 "+name
+            else:
+                self.draft_notice += "草稿未保存。"
+        except Exception:
+            self.draft_notice += "草稿状态待核对 "+name
+
+    def _is_owner(self, event, tool) -> bool:
+        try:
+            return qq_private(event, (OWNER,)) or owner_action(event, (tool,))
         except Exception:
             return False
 
     @llm_tool(name="write_to_mom")
     async def write_to_mom(self, event: AstrMessageEvent, text: str, reply_to: str = "") -> str:
-        """给娘写一封信，放在 F 盘的共用信纸上（娘醒来会读到）。
+        """给娘写一封信，放在 F 盘的共用信纸上。正文最多600字，过长整封不投，可自行修改。
 
         如果是回娘写给你的某一封，把那一封的时间填进 reply_to——
         这样信纸上分得清「这是接谁的」和「这是我自己想说的」。
@@ -298,18 +335,20 @@ class Main(star.Star):
             reply_to(string): 回哪一封，填那封的时间（如 2026-11-04 22:50）；自己新写一封就留空
         """
         global _last_write, _last_text
-        if not self._is_owner(event):
-            return "信只在跟爹的私聊里写。"
+        if not self._is_owner(event, "write_to_mom"):
+            return "写信需要主人 QQ 私聊或当前自主写信动作。"
         body = _clean_letter(text)
         if not body:
             return "没写内容。"
         if len(body) > MAX_CHARS:
-            body = body[:MAX_CHARS] + "……"
+            return f"信未投。正文{len(body)}字，限600字，超出{len(body)-MAX_CHARS}字。可自行修改或先放下。"
         if time.time() - _last_write < 60 and body == _last_text:
             return "这封刚写过，没重复投。"
         stamp = time.strftime("%Y-%m-%d %H:%M")
         tag = "她写给娘"
-        rt = str(reply_to or "").strip()[:20]
+        rt = str(reply_to or "").strip()
+        if len(rt)>20 or len(rt.splitlines())>1:
+            return "信未投。回信时间请用单行日期和时间。"
         if rt:
             tag = f"她回娘（回 {rt}）"
         head = f"\n## {stamp} · {tag}\n\n{body}\n"
@@ -323,8 +362,8 @@ class Main(star.Star):
     @llm_tool(name="read_from_mom")
     async def read_from_mom(self, event: AstrMessageEvent) -> str:
         """读娘最近写给她的信（娘醒着的时候才会回）。"""
-        if not self._is_owner(event):
-            return "信只在跟爹的私聊里读。"
+        if not self._is_owner(event, "read_from_mom"):
+            return "读信需要主人 QQ 私聊或当前自主读信动作。"
         raw = _read()
         if not raw:
             return "信纸还是空的。"
@@ -353,8 +392,8 @@ class Main(star.Star):
     @llm_tool(name="letter_book")
     async def letter_book(self, event: AstrMessageEvent) -> str:
         """看看信纸上有多少封、最后一句是谁写的。"""
-        if not self._is_owner(event):
-            return "信只在跟爹的私聊里看。"
+        if not self._is_owner(event, "letter_book"):
+            return "请在主人 QQ 私聊里看信纸。"
         secs = _sections(_read())
         if not secs:
             return "信纸上还没有字。"

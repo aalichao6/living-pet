@@ -5,6 +5,7 @@ AstrBot 收到视频时会落到 data\\temp\\media_video_*.mp4，这里直接拿
 """
 
 from data.plugins._pet_config import BINS, BUDGET_GUARD, IDS, ONEBOT_MIRROR, PATHS, Path, RAW_CFG, SANDBOX
+import asyncio
 import glob
 import os
 import re
@@ -96,8 +97,8 @@ class Main(star.Star):
         if not path or not os.path.isfile(path):
             return "这条消息里没有能看的视频。"
 
-        dur = _probe_duration(path)
-        frames = _frames(path, dur)
+        dur = await asyncio.to_thread(_probe_duration, path)
+        frames = await asyncio.to_thread(_frames, path, dur)
         if not frames:
             return "视频拿到了，但抽帧失败，看不了。"
 

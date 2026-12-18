@@ -15,7 +15,10 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 import time
+import uuid
+from data.plugins._jingjing_access import OWNER_ORIGIN
 
 from astrbot.api import llm_tool, star
 from astrbot.api.event import AstrMessageEvent, filter
@@ -71,16 +74,17 @@ def _exists(who: str, said: str) -> bool:
         return False
     key = (said or "").strip()[:60]
     try:
-        for line in io.open(HIST, encoding="utf-8"):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                r = json.loads(line)
-            except Exception:
-                continue
-            if str(r.get("who")) == str(who) and (r.get("said") or "")[:60] == key:
-                return True
+        with io.open(HIST, encoding="utf-8") as stream:
+            for line in stream:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except Exception:
+                    continue
+                if str(r.get("who")) == str(who) and (r.get("said") or "")[:60] == key:
+                    return True
     except Exception:
         pass
     return False
@@ -120,7 +124,8 @@ def _norm_who(who: str) -> str:
         return w
     if w in ("我", "她") or w in IDS.self_labels:
         return IDS.bot_qq
-    # 2026-10-31 补：流水里用户那条的说话人可能写成「他」或主人称呼。
+    # 2026-10-31 补：之前漏了「他」——流水里用户那条的说话人写的就是「他」，
+    # 于是筛出来的 who 就成了字符串「他」，星图上单独多出一个扇区。
     if w in ("他", "主人", "爹", "老爹", IDS.owner_name):
         return IDS.owner_qq
     m = _name2id()
@@ -134,6 +139,10 @@ def _norm_who(who: str) -> str:
 
 CAP = 300
 OLD = str(PATHS.astrbot_data / "memory/history_old.jsonl")
+_MEM_DIR = str(PATHS.astrbot_data / "memory")
+if _MEM_DIR not in sys.path:
+    sys.path.insert(0, _MEM_DIR)
+from _memory_io import append_jsonl_durable, atomic_write_jsonl, memory_lock
 
 
 def _enforce_cap() -> int:
@@ -141,29 +150,27 @@ def _enforce_cap() -> int:
     try:
         if not os.path.isfile(HIST):
             return 0
-        rows = []
-        for line in io.open(HIST, encoding="utf-8"):
-            line = line.strip()
-            if line:
-                try:
-                    rows.append(json.loads(line))
-                except Exception:
-                    continue
-        if len(rows) <= CAP:
-            return 0
-        pins = [r for r in rows if r.get("pin")]
-        rest = [r for r in rows if not r.get("pin")]
-        overflow = len(rows) - CAP
-        moved = rest[:overflow]
-        keep = pins + rest[overflow:]
-        keep.sort(key=lambda r: str(r.get("t", "")))
-        with io.open(OLD, "a", encoding="utf-8") as f:
-            for r in moved:
-                f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        with io.open(HIST, "w", encoding="utf-8") as f:
-            for r in keep:
-                f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        return len(moved)
+        with memory_lock(HIST):
+            rows = []
+            with io.open(HIST, encoding="utf-8") as hf:
+                for line in hf:
+                    line = line.strip()
+                    if line:
+                        try:
+                            rows.append(json.loads(line))
+                        except Exception:
+                            continue
+            if len(rows) <= CAP:
+                return 0
+            pins = [r for r in rows if r.get("pin")]
+            rest = [r for r in rows if not r.get("pin")]
+            overflow = len(rows) - CAP
+            moved = rest[:overflow]
+            keep = pins + rest[overflow:]
+            keep.sort(key=lambda r: str(r.get("t", "")))
+            append_jsonl_durable(OLD, moved)
+            atomic_write_jsonl(HIST, keep)
+            return len(moved)
     except Exception:
         return 0
 
@@ -177,7 +184,7 @@ class Main(star.Star):
             pass
         self._sieving = False
         self._last_sediment = 0.0
-        self._pending_user = {}     # umo -> 本轮用户说的话（等回复来了再配对写流水）
+
 
     # ---------- 原始流水：每轮落一行，永不截断 ----------
     @staticmethod
@@ -193,12 +200,13 @@ class Main(star.Star):
             rec = {
                 "t": self._now(),
                 "umo": umo,
+                "turn_id": uuid.uuid4().hex,
                 "who": self._owner_sid(),
                 "user": (user or "")[:600],
                 "bot": (bot or "")[:600],
             }
-            with io.open(RAW, "a", encoding="utf-8") as f:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            with memory_lock(RAW, timeout=1):
+                append_jsonl_durable(RAW, [rec])
         except Exception:
             pass
 
@@ -209,7 +217,8 @@ class Main(star.Star):
             umo = getattr(event, "unified_msg_origin", "") or ""
             if not qq_private(event, (OWNER,)):
                 return
-            user = self._pending_user.pop(umo, "")
+            user = getattr(event, "_sieve_said", "")
+            event._sieve_said = ""
             bot = getattr(resp, "completion_text", "") or ""
             if user or bot:
                 self._append_raw(umo, user, bot)
@@ -239,8 +248,7 @@ class Main(star.Star):
             if not qq_private(event, (OWNER,)):
                 return
             said = _clean(getattr(req, "prompt", "") or "")
-            if said:
-                self._pending_user[umo] = said
+            event._sieve_said = said
 
             if self._sieving:
                 return
@@ -318,7 +326,7 @@ class Main(star.Star):
             pass
 
     async def _weekly_check(self) -> None:
-        """每周日记一行 M6：记忆/史库/归档/筛子汇总。"""
+        """每周日记一行 M6：记忆/史库/归档/筛子/角色 surface。"""
         script = ""
         if not (os.path.isfile(script) and os.path.isfile(PYTHON)):
             return
@@ -342,14 +350,16 @@ class Main(star.Star):
     def _raw_cursor(self) -> int:
         try:
             if os.path.isfile(RAW_CURSOR):
-                return int(json.load(io.open(RAW_CURSOR, encoding="utf-8")).get("cursor", 0))
+                with io.open(RAW_CURSOR, encoding="utf-8") as stream:
+                    return int(json.load(stream).get("cursor", 0))
         except Exception:
             pass
         return 0
 
     def _set_raw_cursor(self, n: int) -> None:
         try:
-            json.dump({"cursor": n}, io.open(RAW_CURSOR, "w", encoding="utf-8"))
+            with io.open(RAW_CURSOR, "w", encoding="utf-8") as stream:
+                json.dump({"cursor": n}, stream)
         except Exception:
             pass
 
@@ -359,14 +369,15 @@ class Main(star.Star):
         if not os.path.isfile(RAW):
             return rows, 0
         try:
-            for line in io.open(RAW, encoding="utf-8", errors="replace"):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rows.append(json.loads(line))
-                except Exception:
-                    continue
+            with io.open(RAW, encoding="utf-8", errors="replace") as stream:
+                for line in stream:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rows.append(json.loads(line))
+                    except Exception:
+                        continue
         except Exception:
             pass
         return rows, len(rows)
@@ -439,7 +450,9 @@ class Main(star.Star):
         cursor = self._raw_cursor()
         new_cursor = cursor
         if total > cursor:
-            lines = self._raw_to_lines(rows[cursor:])
+            pairs = [(line, row) for row in rows[cursor:] if isinstance(row, dict)
+                     for line in self._raw_to_lines([row])]
+            lines = [line for line, _ in pairs]
             new_cursor = total
             source = "流水"
         else:
@@ -457,7 +470,7 @@ class Main(star.Star):
             return "拿不到模型，过不了筛。"
 
         kept = []
-        for chunk in chunks:
+        for index, chunk in enumerate(chunks):
             # 带上 QQ 号：只给名字的话，模型会把「他」照抄成 who
             body = "\n".join("%s(%s) | %s" % (sp, sid or "?", tx) for sp, sid, tx in chunk)
             try:
@@ -465,7 +478,22 @@ class Main(star.Star):
                 reply = getattr(resp, "completion_text", "") or ""
             except Exception as e:
                 return "模型调用失败：%s" % e
-            kept += self._parse(reply)
+            for item in self._parse(reply):
+                # 模型只提议内容，来源和编号全部由本地重算。
+                item.pop("_source", None)
+                if source == "流水":
+                    speaker = str(item.get("who", "")).strip()
+                    quote = item.get("said")
+                    matches = [(line, row) for line, row in pairs[index*BATCH:(index+1)*BATCH]
+                               if speaker == line[1] and isinstance(quote, str)
+                               and 0 < len(quote.strip()) <= len(quote) <= 120 and quote in line[2]]
+                    if len(matches) == 1:
+                        line, row = matches[0]
+                        if (row.get("umo") == OWNER_ORIGIN and str(row.get("who")) == OWNER
+                                and row.get("turn_id")):
+                            item["_source"] = dict(source_origin=OWNER_ORIGIN, source_time=row.get("t"),
+                                source_turn=row["turn_id"], source_role="user" if line[0]=="他" else "bot")
+                kept.append(item)
 
         if not kept:
             if apply and new_cursor > cursor:
@@ -475,7 +503,7 @@ class Main(star.Star):
         written = 0
         if apply:
             ts = time.strftime("%Y-%m-%d %H:%M")
-            with io.open(HIST, "a", encoding="utf-8") as f:
+            with memory_lock(HIST, timeout=1):
                 for k in kept[:MAX_KEEP]:
                     who = _norm_who(str(k.get("who") or ""))
                     said = (k.get("said") or "")[:120]
@@ -496,7 +524,9 @@ class Main(star.Star):
                         "pin": False,
                         "unverified": not who,
                     }
-                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                    rec.update(entry_id=uuid.uuid4().hex, source_kind=source)
+                    rec.update(k.get("_source", {}))
+                    append_jsonl_durable(HIST, [rec])
                     written += 1
 
         if apply:

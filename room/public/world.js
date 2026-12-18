@@ -1,5 +1,6 @@
+import {furniture as F, pickTargets} from './home-layout.js';
 import { furnishYue } from './sea-window.js';
-// living-pet 房间 —— 表现层几何。
+// living-pet Room 大平层 —— 表现层几何。
 //
 // 这一层只做一件事：把 home-state.js 的状态画出来。
 // 家具位置、站位、门洞尺寸与 src/home-state.js 的 HOME_LAYOUT 对齐（1 单位 = 1 米）。
@@ -153,12 +154,14 @@ function furnitureThrow(parent, material, x, y, z) {
   const positions = geometry.attributes.position;
   for (let i = 0; i < positions.count; i++) {
     const u = positions.getX(i); const v = positions.getY(i);
-    const hang = Math.max(0, -v - 0.1);
-    positions.setXYZ(i, u, -hang * 1.05 + 0.009 * Math.sin(u * 54) + 0.006 * Math.cos(v * 24), -v + hang * 0.15);
+    const run=.4-v, drop=Math.max(0,run-.513);
+    // Follow the cushion to its rounded front edge before the hanging fold.
+    positions.setXYZ(i,u,.005*Math.sin(u*54)+.003*Math.cos(v*24)-drop*.97,
+      Math.min(run,.513)-.2+.035*(1-Math.exp(-drop*32)));
   }
   geometry.computeVertexNormals();
   const mesh = addMesh(parent, geometry, material, x, y, z);
-  mesh.rotation.y = Math.PI + 0.06;
+  mesh.rotation.y = Math.PI;
   return mesh;
 }
 
@@ -610,13 +613,18 @@ export function createWorld(renderer, { quality = 'balanced' } = {}) {
     if (world.roof) world.roof.visible = Boolean(visible);
   };
   world.setOutfit = (outfitId = 'default') => {
-    const wearingNew = outfitId === 'claude_hoodie';
-    if (world.wardrobePeekHoodie) world.wardrobePeekHoodie.visible = !wearingNew;
-    if (world.wardrobePeekDefault) world.wardrobePeekDefault.visible = wearingNew;
+    const wearingHoodie = outfitId === 'claude_hoodie';
+    if (world.wardrobePeekHoodie) world.wardrobePeekHoodie.visible = !wearingHoodie;
+    if (world.wardrobePeekDefault) world.wardrobePeekDefault.visible = outfitId !== 'default';
     if (world.wardrobeHotspot) {
-      world.wardrobeHotspot.sub = wearingNew
-        ? '柜门没关严，里面挂着她原来的蓝白女仆裙（点下方可换回原版）'
-        : '柜门没关严，里面挂着新添的米白小黄花卫衣与姜黄百褶裙';
+      const names = {
+        default: '蓝白女仆裙',
+        claude_hoodie: '小黄花卫衣套',
+        snow_whale: '冬装「雪落鲸背」',
+        song_whale: '宋制汉服「春和景明-百褶藏鲸」'
+      };
+      const hanging = Object.entries(names).filter(([k]) => k !== outfitId).map(([, v]) => v);
+      world.wardrobeHotspot.sub = `柜门没关严，里面挂着${hanging.join('、')}`;
     }
   };
   world.setLabelsVisible = (visible) => { world.labels.visible = visible; };
@@ -749,12 +757,12 @@ function buildShell(world, M, textures) {
   // 阳台推拉门（整面玻璃）
   addSlider(world, M, 4.8, 7.8, 7.6);
   wallZ(0, 0, 7.6, [
-    { from: 2.25, to: 3.65, sill: 0.9, head: 2.35, type: 'window' },
+    { from: 3.27, to: 4.67, sill: 0.9, head: 2.35, type: 'window' },
     { from: 5.8, to: 6.7, sill: 0, head: 2.1, type: 'door' }
   ]);
   wallZ(13.2, 0, 8.2, [
     { from: 1.0, to: 3.0, sill: 0.75, head: 2.35, type: 'window' },
-    { from: 6.2, to: 7.2, sill: 1.5, head: 2.2, type: 'windowFrost' }
+    { from: 6.2, to: 7.2, sill: 2.04, head: 2.48, type: 'windowFrost' }
   ]);
   // 内墙
   wallZ(8.4, 0, 4.4);
@@ -778,13 +786,11 @@ function buildShell(world, M, textures) {
   skirt(0.02, 0.02, 0.035, 5.8);
   skirt(0.02, 6.7, 0.035, 7.58);
   skirt(0.02, 7.58, 4.8, 7.585);
-  skirt(0.02, 4.38, 8.38, 4.405);
-  skirt(8.42, 5.62, 10.78, 5.645);
   skirt(10.82, 5.62, 11.9, 5.645);
   skirt(12.8, 5.62, 13.18, 5.645);
 
   // 门外的小平台（视觉锚点）
-  const threshold = box(p, 0.9, 0.02, 0.18, M.stoneDark, 0.08, 0.01, 6.25);
+  const threshold = box(p, .28, .024, .795, M.stoneDark, .115, .012, 6.25);
   threshold.receiveShadow = true;
 }
 
@@ -1001,26 +1007,22 @@ function addSlider(world, M, x0, x1, z) {
   box(p, x1 - x0, 0.06, 0.09, frame, (x0 + x1) / 2, 2.24, z);
   box(p, 0.06, 2.2, 0.09, frame, x0, 1.14, z);
   box(p, 0.06, 2.2, 0.09, frame, x1, 1.14, z);
-  box(p, 0.045, 2.1, 0.055, frame, (x0 + x1) / 2, 1.1, z);
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - 0.1, 2.1), M.glass);
-  glass.position.set((x0 + x1) / 2 + 0.3, 1.12, z + 0.01);
-  p.add(glass);
-  // 半开的推拉扇
-  const pane = new THREE.Group();
-  box(pane, (x1 - x0) * 0.48, 2.08, 0.04, M.glass, 0, 1.1, 0);
-  box(pane, (x1 - x0) * 0.48, 0.04, 0.05, frame, 0, 0.07, 0);
-  box(pane, (x1 - x0) * 0.48, 0.04, 0.05, frame, 0, 2.13, 0);
-  box(pane, 0.04, 2.08, 0.05, frame, -(x1 - x0) * 0.24, 1.1, 0);
-  box(pane, 0.04, 2.08, 0.05, frame, (x1 - x0) * 0.24, 1.1, 0);
-  pane.position.set(x0 + 0.4, 0, z - 0.035);
-  p.add(pane);
+  // The panels stack at the sides, leaving the middle open to the balcony.
+  const mid = (x0+x1)/2;
+  for (const sign of [-1,1]) {
+    const edge = mid+sign*.58, jamb = sign<0?x0:x1;
+    box(p,.045,2.16,.055,frame,edge,1.13,z);
+    box(p,Math.abs(jamb-edge)-.05,2.15,.026,M.glass,(jamb+edge)/2,1.13,z);
+    box(p,.03,.29,.04,M.brass,edge+sign*.046,1.03,z-.044);
+  }
 }
 
 // ── 家具 ──────────────────────────────────────────────────────────────────
 function addHotspot(world, x, z, radius, data) {
-  const geo = new THREE.CylinderGeometry(radius, radius, 1.25, 10);
+  const [cx,cz,cy,r] = pickTargets[data.title] || [x,z,.62,radius];
+  const geo = new THREE.CylinderGeometry(r,r,Math.min(1.4,cy*2),16);
   const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
-  m.position.set(x, 0.62, z);
+  m.position.set(cx,cy,cz);
   m.userData.hotspot = data;
   m.name = `hotspot:${data.title}`;
   world.root.add(m);
@@ -1152,7 +1154,7 @@ function buildKitchen(world, M) {
   }
   rbox(p, 0.32, 0.022, 0.23, 0.01, M.oak, 2.0, 0.945, 0.62, 0.2);
   rbox(p, 0.14, 0.25, 0.1, 0.012, M.darkWood, 0.62, 1.055, 2.05);
-  plant(world, 3.9, 3.3, 0.9);
+  plant(world, ...F.diningLeaf.slice(0,2), .9);
   addHotspot(world, 1.5, 2.7, 0.45, { title: '冰箱', sub: '门上贴着一张便利贴：今天也要好好吃饭', room: 'kitchen', spot: 'fridge', label: '冰箱前' });
   addHotspot(world, 1.3, 1.45, 0.4, { title: '水槽', sub: '水龙头有点松，杯子倒扣在沥水架上', room: 'kitchen', spot: 'sink', label: '水槽前' });
   addHotspot(world, 2.85, 1.45, 0.4, { title: '灶台', sub: '水壶和茶具都摆在手边', room: 'kitchen', spot: 'stove', label: '灶台前' });
@@ -1214,8 +1216,8 @@ function buildDining(world, M) {
     const back = addMesh(g, geo, M.oak, 0, 0.77, 0);
     back.rotation.x = -Math.PI / 2;
   };
-  diningChair(2.1, 4.28, 0);
-  diningChair(2.1, 5.53, Math.PI);
+  diningChair(...F.northSeat.slice(0,2), 0);
+  diningChair(...F.diningSeat.slice(0,2), Math.PI);
   // Woven runner and ceramic place settings; no floating or intersecting dishes.
   slab(p, 1.12, 0.24, 0.005, 0.018, M.linenBlue, 2.1, 0.771, 4.9);
   cyl(p, 0.065, 0.095, 0.18, M.ceramic, 2.05, 0.865, 4.88, 24);
@@ -1297,7 +1299,7 @@ function buildLiving(world, M, textures) {
   }
 
   // 沙发：独立软包、退台底框、连续包边。坐垫顶面仍为 y=0.48。
-  const sx = 6.3; const sz = 5.18;
+  const [sx,sz] = F.sofa;
   furnitureSoftBox(p, 2.0, 0.25, 0.86, 0.055, M.navy, sx, 0.245, sz);
   furnitureSoftBox(p, 1.92, 0.055, 0.78, 0.018, M.walnut, sx, 0.105, sz);
   furnitureSoftBox(p, 2.08, 0.46, 0.16, 0.06, M.navy, sx, 0.5, sz + 0.4);
@@ -1326,17 +1328,22 @@ function buildLiving(world, M, textures) {
   }
   furnitureThrow(p, M.linenBlue, sx + 0.65, 0.495, sz - 0.11);
   // 落地灯
-  const lampBase = cyl(p, 0.16, 0.18, 0.03, M.dark, 7.82, 0.015, 4.7);
-  cyl(p, 0.015, 0.02, 1.55, M.brass, 7.82, 0.78, 4.7);
+  const lampBase = cyl(p, 0.16, 0.18, 0.03, M.dark, F.floorLamp[0], .015, F.floorLamp[1]);
+  cyl(p, 0.015, 0.02, 1.55, M.brass, F.floorLamp[0], .78, F.floorLamp[1]);
   const shade2 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.26, 24, 1, true), M.fabricCream);
-  shade2.position.set(7.82, 1.6, 4.7);
+  shade2.position.set(F.floorLamp[0], 1.6, F.floorLamp[1]);
   shade2.material.side = THREE.DoubleSide;
   p.add(shade2);
   const bulb2 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), M.bulb);
-  bulb2.position.set(7.82, 1.56, 4.7);
+  bulb2.position.set(F.floorLamp[0], 1.56, F.floorLamp[1]);
   p.add(bulb2);
   world.lampMaterials.push(bulb2.material);
 
+  {
+  const p = new THREE.Group();
+  p.name='coffee-table';
+  p.position.set(F.coffee[0]-6.3,0,F.coffee[1]-3.85);
+  world.root.add(p);
   // 茶几：椭圆角实木桌面、内退边线与下层置物板。
   furnitureTop(p, 1.16, 0.6, 0.055, 0.13, M.oakLight, 6.3, 0.4, 3.85);
   furnitureTop(p, 1.04, 0.48, 0.025, 0.10, M.walnut, 6.3, 0.363, 3.85);
@@ -1365,8 +1372,9 @@ function buildLiving(world, M, textures) {
     p.add(leaf);
   }
 
+  }
   // 书架（东墙）：开放的柜体，背板在东侧，书脊朝向客厅。
-  const bx = 8.2; const bz = 1.75;
+  const [bx,bz] = F.shelf;
   box(p, 0.024, 2.08, 1.42, M.darkWood, bx + 0.135, 1.075, bz);
   for (const z of [bz - 0.705, bz + 0.705]) box(p, 0.3, 2.15, 0.04, M.oak, bx, 1.075, z);
   box(p, 0.3, 0.04, 1.45, M.oakLight, bx, 2.13, bz);
@@ -1389,28 +1397,33 @@ function buildLiving(world, M, textures) {
   }
   cyl(p, 0.045, 0.075, 0.18, M.ceramic, bx - 0.02, 1.90, bz + 0.43, 24);
   cyl(p, 0.035, 0.035, 0.025, M.ceramic, bx - 0.02, 2.0, bz + 0.43, 24);
-  // 饮水机
-  box(p, 0.4, 0.95, 0.4, M.white, 4.52, 0.48, 4.6);
-  box(p, 0.34, 0.06, 0.34, M.steel, 4.52, 0.98, 4.6);
-  cyl(p, 0.12, 0.14, 0.3, M.blue, 4.52, 1.15, 4.6);
-  cyl(p, 0.04, 0.04, 0.06, M.ceramic, 4.7, 0.9, 4.6);
-  for (let i = 0; i < 2; i++) cyl(p, 0.035, 0.035, 0.09, M.ceramic, 4.52 + (i ? 0.1 : -0.1), 0.85, 4.72);
-  // 大绿植
-  plant(world, 8.0, 6.85, 1.35);
-  plant(world, 4.55, 1.0, 1.1);
+  // Dining-side water station faces the room. Keep the cups on the drip tray.
+  const water = new THREE.Group();
+  water.position.set(F.water[0],0,F.water[1]);p.add(water);
+  box(water,.4,.94,.4,M.white,0,.47,0);
+  box(water,.36,.055,.35,M.steel,0,.964,0);
+  cyl(water,.12,.14,.3,M.blue,0,1.14,0);
+  box(water,.26,.23,.014,M.dark,0,.71,-.204);
+  box(water,.3,.023,.125,M.steel,0,.59,-.245);
+  for(const x of [-.065,.065]) {
+    box(water,.04,.04,.08,M.steel,x,.79,-.23);
+    cyl(water,.035,.031,.08,M.ceramic,x,.64,-.25);
+  }
+  plant(world,...F.leaf.slice(0,2),1.12);
+  plant(world,...F.kitchenLeaf.slice(0,2),1.02);
 
   // 挂画（卧室墙外侧）
   const art = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.75), new THREE.MeshStandardMaterial({ map: artTexture(0), roughness: 0.8 }));
   art.rotation.y = -Math.PI / 2;
-  art.position.set(8.405, 1.65, 3.35);
+  art.position.set(8.276, 1.65, 3.35);
   p.add(art);
-  box(p, 0.04, 0.8, 1.05, M.walnut, 8.39, 1.65, 3.35);
+  box(p, 0.04, 0.8, 1.05, M.walnut, 8.30, 1.65, 3.35);
 
   addHotspot(world, 6.3, 5.12, 0.55, { title: '沙发', sub: '靠垫陷下去一小块，毯子卷在扶手上', room: 'living', spot: 'sofa', label: '沙发上' });
-  addHotspot(world, 4.95, 4.6, 0.4, { title: '饮水机', sub: '温水按键有点松，杯架上只剩一只杯子', room: 'living', spot: 'water', label: '饮水机旁' });
+  addHotspot(world, 4.95, 4.6, 0.4, { title: '饮水机', sub: '温水按键有点松，托盘上并排放着两只杯子', room: 'living', spot: 'water', label: '饮水机旁' });
   addHotspot(world, 7.85, 1.75, 0.45, { title: '书架', sub: '第三层夹着一张手写的便签', room: 'living', spot: 'shelf', label: '书架前' });
   addHotspot(world, 6.3, 3.0, 0.5, { title: '电视', sub: '屏幕里在放海，声音开得很小', room: 'living', spot: 'tv', label: '电视前' });
-  addHotspot(world, 6.3, 3.8, 0.4, { title: '茶几', sub: '杯子剩半杯，书翻到一半扣着', room: 'living', spot: 'sofa', label: '茶几旁' });
+  addHotspot(world, 6.3, 3.8, 0.4, { title: '茶几', sub: '杯子剩半杯，书翻到一半扣着', room: 'living', spot: 'sofa', label: '茶几旁的沙发' });
 }
 
 function buildBedroom(world, M, textures) {
@@ -1495,43 +1508,42 @@ function buildBedroom(world, M, textures) {
   p.add(bulb3);
   world.lampMaterials.push(bulb3.material);
   // 书、杯子（床边水）
-  box(p, 0.2, 0.03, 0.15, M.terracotta, 9.98, 0.53, 0.72, 0.3);
-  cyl(p, 0.035, 0.032, 0.1, M.glass, 10.3, 0.56, 0.65);
+  box(p, 0.2, 0.03, 0.15, M.terracotta, 9.987, 0.53, 0.672, 0.08);
+  cyl(p, 0.035, 0.032, 0.1, M.glass, 10.256, 0.565, 0.645);
 
-  // 书桌（西墙）：圆角实木桌面、内收桌腿和浅抽屉。
-  furnitureTop(p, 1.2, 0.55, 0.05, 0.07, M.oakLight, 8.85, 0.74, 3.1);
-  box(p, 1.06, 0.08, 0.035, M.walnut, 8.85, 0.675, 2.87);
-  box(p, 1.06, 0.08, 0.035, M.walnut, 8.85, 0.675, 3.33);
-  for (const [x, z] of [[8.34, 2.89], [9.36, 2.89], [8.34, 3.31], [9.36, 3.31]]) cyl(p, 0.026, 0.018, 0.72, M.walnut, x, 0.36, z, 12);
-  furnitureSoftBox(p, 0.31, 0.12, 0.42, 0.012, M.oak, 8.46, 0.65, 3.1);
-  box(p, 0.018, 0.014, 0.16, M.brass, 8.62, 0.665, 3.1);
-  // 显示器脚与屏幕都落在桌面内，朝向仍与原来相同。
-  furnitureTop(p, 0.19, 0.24, 0.018, 0.025, M.dark, 8.57, 0.775, 3.1);
-  box(p, 0.038, 0.16, 0.045, M.dark, 8.49, 0.85, 3.1);
-  furnitureSoftBox(p, 0.035, 0.36, 0.48, 0.016, M.black, 8.49, 1.06, 3.1);
-  const dscreen = new THREE.Mesh(new THREE.PlaneGeometry(0.442, 0.316), M.deskScreen);
-  dscreen.rotation.y = Math.PI / 2;
-  dscreen.position.set(8.509, 1.06, 3.1);
-  p.add(dscreen);
-  world.deskScreen = dscreen;
-  // 皮质桌垫、键盘、杯子与纸本，保留桌前行为定位。
-  furnitureTop(p, 0.52, 0.36, 0.005, 0.035, M.navy, 9.08, 0.769, 3.12);
-  furnitureTop(p, 0.15, 0.30, 0.018, 0.012, M.dark, 9.05, 0.784, 3.12);
-  for (let row = 0; row < 4; row++) box(p, 0.018, 0.004, 0.265, M.steel, 8.999 + row * 0.032, 0.796, 3.12);
-  furnitureSoftBox(p, 0.07, 0.025, 0.045, 0.018, M.dark, 9.2, 0.786, 3.2);
-  cyl(p, 0.045, 0.04, 0.1, M.ceramic, 9.2, 0.82, 2.9, 20);
-  cyl(p, 0.035, 0.035, 0.002, M.darkWood, 9.2, 0.871, 2.9, 20);
-  const deskCupHandle = addMesh(p, new THREE.TorusGeometry(0.026, 0.007, 6, 16), M.ceramic, 9.25, 0.825, 2.9);
-  box(p, 0.20, 0.025, 0.14, M.terracotta, 8.82, 0.78, 2.94, 0.12);
-  box(p, 0.19, 0.018, 0.13, M.linen, 8.82, 0.784, 2.94, 0.12);
-  // 椅子
-  chair(world, 9.5, 3.12, -Math.PI / 2, M);
-  // 台灯
-  cyl(p, 0.06, 0.07, 0.02, M.dark, 8.62, 0.78, 3.29);
-  cyl(p, 0.012, 0.014, 0.4, M.brass, 8.62, 0.98, 3.29);
-  const shade4 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.14, 18, 1, true), M.fabricCream);
-  shade4.position.set(8.62, 1.16, 3.27);
-  p.add(shade4);
+  // West wall desk. Coordinates below are local so all props follow the top.
+  const deskGroup = new THREE.Group();
+  const [dx,dz,dw,dd]=F.desk;
+  deskGroup.position.set(dx,0,dz);deskGroup.name='writing-desk';p.add(deskGroup);
+  furnitureTop(deskGroup,dw,dd,.05,.054,M.oakLight,0,.74,0);
+  for(const x of [-.28,.28]) {
+    box(deskGroup,.024,.08,1.29,M.walnut,x,.67,0);
+    for(const z of [-.63,.63])cyl(deskGroup,.028,.021,.72,M.walnut,x,.36,z,12);
+  }
+  furnitureSoftBox(deskGroup,.50,.13,.33,.01,M.oak,0,.65,-.45);
+  box(deskGroup,.025,.015,.14,M.brass,.26,.66,-.45);
+  furnitureTop(deskGroup,.19,.27,.017,.023,M.dark,-.19,.774,0);
+  box(deskGroup,.038,.2,.045,M.dark,-.22,.88,0);
+  furnitureSoftBox(deskGroup,.036,.36,.56,.016,M.black,-.22,1.07,0);
+  const dscreen=new THREE.Mesh(new THREE.PlaneGeometry(.523,.318),M.deskScreen);
+  dscreen.rotation.y=Math.PI/2;dscreen.position.set(-.201,1.07,0);deskGroup.add(dscreen);
+  world.deskScreen=dscreen;
+  furnitureTop(deskGroup,.32,.60,.005,.031,M.navy,.13,.768,0);
+  furnitureTop(deskGroup,.15,.32,.018,.012,M.dark,.12,.78,-.05);
+  for(let row=0;row<4;row++)box(deskGroup,.018,.004,.274,M.steel,.066+row*.032,.791,-.05);
+  furnitureSoftBox(deskGroup,.085,.029,.051,.01,M.dark,.15,.785,.21);
+  cyl(deskGroup,.045,.04,.10,M.ceramic,.16,.815,-.41,20);
+  cyl(deskGroup,.036,.036,.002,M.darkWood,.16,.866,-.41,20);
+  addMesh(deskGroup,new THREE.TorusGeometry(.028,.007,5,14),M.ceramic,.201,.818,-.41);
+  box(deskGroup,.20,.025,.146,M.terracotta,.11,.778,.47,.12);
+  box(deskGroup,.19,.006,.132,M.linen,.11,.793,.47,.12);
+  chair(world,...F.officeSeat.slice(0,2),-Math.PI/2,M);
+  cyl(deskGroup,.06,.073,.02,M.dark,-.19,.775,.50);
+  cyl(deskGroup,.012,.014,.40,M.brass,-.19,.98,.50);
+  const shade4=new THREE.Mesh(new THREE.ConeGeometry(.11,.14,18,1,true),M.fabricCream);
+  shade4.position.set(-.19,1.16,.50);deskGroup.add(shade4);
+  {
+  const p = new THREE.Group();world.root.add(p);p.position.z=-.09;
   // 衣柜（南墙）：实木外框与内嵌门板，窄阴缝、长拉手。
   furnitureSoftBox(p, 1.6, 2.15, 0.36, 0.02, M.oak, 12.15, 1.075, 4.2);
   box(p, 1.45, 0.09, 0.29, M.darkWood, 12.15, 0.05, 4.2);
@@ -1576,30 +1588,31 @@ function buildBedroom(world, M, textures) {
   peekDefault.visible = false;
   p.add(peekDefault);
   world.wardrobePeekDefault = peekDefault;
+  }
   // 窗帘
   for (const z of [0.95, 3.05]) {
     const cur = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 2.2), new THREE.MeshStandardMaterial({ color: 0xa9b8c8, roughness: 0.98, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
     cur.rotation.y = Math.PI / 2;
-    cur.position.set(13.08, 1.5, z + (z < 2 ? 0.25 : -0.25));
+    cur.position.set(13.04, 1.34, z + (z < 2 ? -.04 : .04));
     p.add(cur);
   }
-  cyl(p, 0.018, 0.018, 2.4, M.brass, 13.08, 2.45, 2.0).rotation.x = Math.PI / 2;
+  cyl(p, 0.018, 0.018, 2.4, M.brass, 13.04, 2.45, 2.0).rotation.x = Math.PI / 2;
   // 挂画、洞洞板
   const art = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.68), new THREE.MeshStandardMaterial({ map: artTexture(2), roughness: 0.8 }));
   art.rotation.y = Math.PI / 2;
-  art.position.set(8.405, 1.65, 1.1);
+  art.position.set(8.524, 1.65, 1.1);
   p.add(art);
-  box(p, 0.04, 0.74, 0.98, M.walnut, 8.39, 1.65, 1.1);
+  box(p, 0.04, 0.74, 0.98, M.walnut, 8.50, 1.65, 1.1);
   // 记忆板（走廊/房间的旧留言）
   const mem = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.6), new THREE.MeshStandardMaterial({ map: textures.memory, roughness: 0.9 }));
   mem.rotation.y = Math.PI / 2;
-  mem.position.set(8.41, 1.45, 3.85);
+  mem.position.set(8.49, 1.45, 3.78);
   p.add(mem);
   world.memoryMesh = mem;
 
   addHotspot(world, 11.4, 1.32, 0.6, { title: '床', sub: '被子有点皱，鲸鱼玩偶在左边，床头放着半杯水', room: 'her_room', spot: 'bed', label: '床上' });
   addHotspot(world, 9.5, 3.15, 0.45, { title: '书桌', sub: '屏幕还亮着，杯子里剩半杯凉茶', room: 'her_room', spot: 'desk', label: '书桌前' });
-  const wardrobeHs = { title: '衣柜', sub: '柜门没关严，里面挂着新添的米白小黄花卫衣与姜黄百褶裙', room: 'her_room', spot: 'wardrobe', label: '衣柜前' };
+  const wardrobeHs = { title: '衣柜', sub: '柜门没关严，里面挂着小黄花卫衣套与冬装「雪落鲸背（冬夜暖光）」', room: 'her_room', spot: 'wardrobe', label: '衣柜前' };
   world.wardrobeHotspot = wardrobeHs;
   addHotspot(world, 12.1, 3.4, 0.4, wardrobeHs);
   addHotspot(world, 12.55, 2.75, 0.4, { title: '窗边', sub: '能看见海，窗台上有一小盆多肉', room: 'her_room', spot: 'window', label: '窗边' });
@@ -1607,6 +1620,8 @@ function buildBedroom(world, M, textures) {
 
 function buildBathroom(world, M) {
   const p = world.root;
+  {
+  const p=new THREE.Group();world.root.add(p);p.position.set(-.06,0,.12);
   // 洗手台
   box(p, 0.65, 0.82, 1.0, M.cream, 12.82, 0.41, 6.5);
   box(p, 0.7, 0.05, 1.05, M.stone, 12.82, 0.86, 6.5);
@@ -1621,11 +1636,12 @@ function buildBathroom(world, M) {
     box(p, 0.035, 0.016, 0.23, M.brass, 12.445, y + 0.09, 6.5);
   }
   // 镜子
-  box(p, 0.04, 0.9, 0.8, M.brass, 13.18, 1.55, 6.5);
+  box(p, 0.04, 0.9, 0.8, M.brass, 13.15, 1.51, 6.5);
   const mirror = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.82), M.mirror);
   mirror.rotation.y = -Math.PI / 2;
-  mirror.position.set(13.15, 1.55, 6.5);
+  mirror.position.set(13.12, 1.51, 6.5);
   p.add(mirror);
+  }
   // 马桶（西侧）
   box(p, 0.42, 0.4, 0.6, M.ceramic, 11.25, 0.2, 6.15);
   const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.26, 18, 12), M.ceramic);
@@ -1640,11 +1656,15 @@ function buildBathroom(world, M) {
   box(p, 0.1, 0.05, 0.42, M.ceramic, 11.0, 0.78, 6.15);
   // 淋浴
   box(p, 0.02, 2.1, 0.95, M.glass, 12.0, 1.05, 7.6);
-  box(p, 0.95, 2.1, 0.02, M.glass, 11.5, 1.05, 7.13);
+  // Fixed return panel leaves the north side open for entering the shower.
+  box(p, .14, 2.1, .02, M.glass, 11.92, 1.05, 7.13);
   box(p, 0.04, 2.15, 0.04, M.steel, 12.0, 1.07, 7.13);
   box(p, 0.04, 2.15, 0.04, M.steel, 12.0, 1.07, 8.1);
   cyl(p, 0.02, 0.025, 0.5, M.steel, 11.05, 1.9, 7.6);
   const head = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 20), M.steel);
+  const arm=cyl(p,.016,.016,.48,M.steel,11.115,2.145,7.60);
+  arm.rotation.z=Math.PI/2;
+  cyl(p,.016,.016,.062,M.steel,11.35,2.125,7.6);
   head.position.set(11.35, 2.1, 7.6);
   head.rotation.z = 0.15;
   p.add(head);
@@ -1659,9 +1679,9 @@ function buildBathroom(world, M) {
   // 浴室垫、小植物
   const bathmat = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), new THREE.MeshStandardMaterial({ color: 0xc8d2d0, roughness: 1 }));
   bathmat.rotation.x = -Math.PI / 2;
-  bathmat.position.set(12.3, 0.015, 6.55);
+  bathmat.position.set(11.97, .015, 6.61);
   p.add(bathmat);
-  plant(world, 13.0, 7.0, 0.55);
+  plant(world,...F.bathLeaf.slice(0,2),.57);
 
   addHotspot(world, 12.0, 6.45, 0.4, { title: '洗手台', sub: '镜子上有一点水汽，牙杯里插着两支牙刷', room: 'bathroom', spot: 'sink', label: '洗手台前' });
   addHotspot(world, 11.9, 6.2, 0.38, { title: '马桶', sub: '旁边放着手机，看来刚才在这里坐了一会儿', room: 'bathroom', spot: 'toilet', label: '马桶边' });
@@ -1689,7 +1709,7 @@ function buildCorridor(world, M) {
     p.add(spot);
   }
   // 边柜 + 花瓶
-  rbox(p, 0.9, 0.5, 0.2, 0.02, M.oak, 11.35, 0.25, 5.41);
+  rbox(p, .80, .50, .18, .02, M.oak, 11.33, .25, 5.41);
   cyl(p, 0.07, 0.09, 0.24, M.ceramic, 11.35, 0.62, 5.41);
   for (let i = 0; i < 5; i++) {
     const twig = cyl(p, 0.006, 0.008, 0.36, M.darkWood, 11.35 + (i - 2) * 0.02, 0.88, 5.41);
@@ -1708,6 +1728,9 @@ function buildCorridor(world, M) {
 
 function buildLaundry(world, M) {
   const p = world.root;
+  {
+  const p=new THREE.Group();world.root.add(p);
+  p.position.set(F.washer[0]-10.4,0,F.washer[1]-6.15);
   // 洗衣机
   box(p, 0.6, 0.86, 0.6, M.white, 10.4, 0.43, 6.15);
   const door = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.035, 8, 24), M.steel);
@@ -1721,12 +1744,12 @@ function buildLaundry(world, M) {
   box(p, 0.02, 0.14, 0.3, M.dark, 10.08, 0.82, 6.15);
   // 洗衣液
   for (let i = 0; i < 3; i++) {
-    cyl(p, 0.045, 0.05, 0.2, [M.blue, M.terracotta, M.teal][i], 9.35 + i * 0.01, 0.86, 6.15 + (i - 1) * 0.1);
+    cyl(p, 0.045, 0.05, 0.2, [M.blue, M.terracotta, M.teal][i], 10.47, .96, 6.15 + (i - 1) * .135);
   }
-  box(p, 0.02, 0.02, 0.02, M.dark, 9.35, 0.97, 6.15);
+  }
   // 晾衣架
   const rack = new THREE.Group();
-  rack.position.set(8.85, 0, 7.05);
+  rack.position.set(F.rack[0],0,6.88);
   p.add(rack);
   box(rack, 0.95, 0.02, 0.02, M.steel, 0, 1.5, 0);
   box(rack, 0.95, 0.02, 0.02, M.steel, 0, 1.1, 0);
@@ -1756,16 +1779,17 @@ function buildBalcony(world, M) {
   }
   box(p,3.10,.05,.05,M.steel,1.55,1.06,8.96);
   box(p,4.04,.05,.05,M.steel,6.12,1.06,8.96);
-  for (const z of [7.65, 8.35]) {
-    const g = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 1.0), railGlass);
+  for (const z of [7.65, 8.30]) {
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(0.635, 1.0), railGlass);
     g.rotation.y = Math.PI / 2;
-    g.position.set(8.16, 0.55, z + 0.49);
+    g.position.set(8.16, 0.55, z + 0.325);
     p.add(g);
   }
   box(p, 0.05, 0.05, 1.3, M.steel, 8.16, 1.06, 8.3);
   // 躺椅
   const lounge = new THREE.Group();
-  lounge.position.set(7.45, 0, 8.35);
+  lounge.position.set(F.lounge[0], 0, F.lounge[1]);
+  lounge.scale.x = .88;
   lounge.rotation.y = -Math.PI / 2;
   p.add(lounge);
   // Slatted timber chaise, raised backrest and fitted outdoor cushion.
@@ -1783,14 +1807,14 @@ function buildBalcony(world, M) {
   rbox(lounge, 0.28, 0.018, 0.48, 0.008, M.fabricBlue, 0.37, 0.447, 0);
   for (const z of [-0.252, 0.252]) rbox(lounge, 0.6, 0.035, 0.035, 0.012, M.oak, 0.05, 0.52, z);
   // 小边桌
-  cyl(p, 0.22, 0.22, 0.035, M.oak, 2.4, 0.55, 8.45);
-  cyl(p, 0.03, 0.05, 0.55, M.steel, 2.4, 0.28, 8.45);
-  cyl(p, 0.045, 0.04, 0.09, M.ceramic, 2.4, 0.62, 8.45);
+  cyl(p, 0.19, 0.19, 0.035, M.oak, 2.26, 0.55, 8.66);
+  cyl(p, 0.03, 0.05, 0.55, M.steel, 2.26, 0.28, 8.66);
+  cyl(p, 0.045, 0.04, 0.09, M.ceramic, 2.26, 0.62, 8.66);
   // 植物
-  plant(world, 0.75, 8.25, 1.3);
-  plant(world, 1.45, 8.8, 0.95);
-  plant(world, 5.6, 7.95, 0.8);
-  plant(world, 7.9, 7.85, 1.0);
+  plant(world, 0.59, 8.55, 1.12);
+  plant(world, 1.43, 8.7, 0.95);
+  plant(world, 5.10, 8.70, 0.8);
+  plant(world, 7.96, 7.88, .73);
   // 串灯
   const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffdca8 });
   for (let i = 0; i < 20; i++) {
@@ -1800,12 +1824,7 @@ function buildBalcony(world, M) {
     b.position.set(x, y, 8.93);
     p.add(b);
   }
-  // 晒衣绳
-  const line = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 4.0, 4), M.steel);
-  line.rotation.z = Math.PI / 2;
-  line.position.set(4.2, 2.0, 8.85);
-  p.add(line);
-  addHotspot(world, 3.0, 8.45, 0.5, { title: '海底观景窗', sub: '隔着玻璃，鱼群从窗前游过', room: 'balcony', spot: 'rail', label: '栏杆边' });
+  addHotspot(world, 3.0, 8.45, 0.5, { title: '阳台观景窗', sub: '靠着栏杆，看看海上的船和水里的鱼', room: 'balcony', spot: 'rail', label: '栏杆边' });
   addHotspot(world, 7.6, 8.4, 0.45, { title: '躺椅', sub: '搭着蓝毯，坐下就能看鱼', room: 'balcony', spot: 'chair', label: '躺椅上' });
   addHotspot(world, 1.2, 8.2, 0.45, { title: '花盆', sub: '薄荷长得有点疯，叶子上还挂着水', room: 'balcony', spot: 'plant', label: '花盆边' });
 }
@@ -1954,9 +1973,9 @@ function buildLights(world, M) {
   }
   // 落地灯/床头灯/台灯/吊灯的点光
   for (const [name, x, y, z, intensity] of [
-    ['floor', 7.82, 1.56, 4.7, 6],
+    ['floor', F.floorLamp[0], 1.56, F.floorLamp[1], 6],
     ['bedside', 10.1, 0.8, 0.55, 3.2],
-    ['desk', 8.62, 1.15, 3.48, 3],
+    ['desk', F.desk[0]-.19, 1.15, F.desk[1]+.5, 3],
     ['pendant', 2.1, 1.9, 4.9, 5]
   ]) {
     const light = new THREE.PointLight(0xffc98c, 0, 4.5, 2);

@@ -425,7 +425,9 @@ class WorkspacePlugin(star.Star):
             if target is not None:
                 key = write_identity(name, target, args)
                 file_key = ("workspace_work", str(target.path).lower())
-                if key in work.attempted or activity.write_blocked(file_key):
+                appended = getattr(activity, "workspace_appends", None)
+                if (key in work.attempted or activity.write_blocked(file_key)
+                        or (appended is not None and key in appended)):
                     result = Result("相同写入已做过或待核对，请先读文件，别重复提交。", "write_not_retried", False)
                     logged = await asyncio.to_thread(self.files.audit.record, name, target.label, result,
                                                      phase="result", entry="autonomous")
@@ -464,6 +466,8 @@ class WorkspacePlugin(star.Star):
                 raise
             if is_write and result.committed:
                 activity.progress = True
+                if name == "file_append" and key is not None and appended is not None:
+                    appended.add(key)
             if is_write and result.code in ("cancelled", "changed", "read_required", "timeout") and target is not None:
                 work.attempted.discard(key)
             return result

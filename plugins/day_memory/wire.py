@@ -1,5 +1,6 @@
 """A per-transport-attempt view. Neither prompts nor tool-loop message objects are mutated."""
 from contextvars import ContextVar
+import inspect
 import logging
 import re
 import uuid
@@ -81,9 +82,10 @@ class Channel:
 
 
 class View:
-    def __init__(self, ledger, audience, query, guard=None, exclude=""):
+    def __init__(self, ledger, audience, query, guard=None, exclude="", dedup_since_getter=None):
         self.ledger,self.audience,self.query = ledger,audience,query or ""
         self.guard,self.exclude = guard,exclude
+        self.dedup_since_getter = dedup_since_getter
 
     def project(self, payload):
         from astrbot.core.agent.message import TextPart
@@ -92,7 +94,15 @@ class View:
             return payload,None
         nonce=uuid.uuid4().hex
         rows=self.ledger.rows(self.audience,now=now,exclude=self.exclude)
-        text=block(rows,self.query,now,nonce)
+        dedup_since = None
+        if callable(self.dedup_since_getter):
+            try:
+                val = self.dedup_since_getter()
+                if isinstance(val, (int, float)):
+                    dedup_since = float(val)
+            except Exception:
+                dedup_since = None
+        text=block(rows,self.query,now,nonce,dedup_own_since=dedup_since)
         if not text: return payload,None
         messages=payload.get("messages") or []
         idx=next((i for i in range(len(messages)-1,-1,-1) if messages[i].get("role")=="user"),None)
@@ -166,6 +176,8 @@ class View:
                                 if rest: setattr(delta,key,(getattr(delta,key,None) or "")+rest)
                 yield chunk
         finally:
-            close=getattr(stream,"close",None)
-            if close:
-                await close()
+            close=getattr(stream,"aclose",None) or getattr(stream,"close",None)
+            if callable(close):
+                res = close()
+                if inspect.isawaitable(res):
+                    await res

@@ -14,6 +14,7 @@ import time
 
 from astrbot.api import llm_tool, star
 from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.core.agent.message import TextPart
 from data.plugins._jingjing_access import hide_tools, qq_private
 
 DB = str(ONEBOT_MIRROR.get_messages_db_path())
@@ -115,11 +116,11 @@ class Main(star.Star):
 
         lines = "\n".join(f"[{t}] {w}: {x}" for t, w, x in msgs)
         block = (
-            "\n\n## 群里最近发生的事（私聊时也带着，别装作不知道）\n"
+            "## 群里最近发生的事（私聊时也带着，别装作不知道）\n"
             f"{lines}\n"
             "说明：这是群里的聊天记录，可以自然接话，但除非对方问起，不用主动逐条复述。"
         )
         try:
-            req.system_prompt = (req.system_prompt or "") + block
+            req.extra_user_content_parts.append(TextPart(text=block).mark_as_temp())
         except Exception:
             pass
