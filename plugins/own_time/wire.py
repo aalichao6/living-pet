@@ -373,3 +373,113 @@ class TimelineTransientView:
                 res = close_fn()
                 if inspect.isawaitable(res):
                     await res
+
+
+# Reorder only the owner QQ send copy, after the normal collectors have finished.
+# A pasted tag, including one sent as the whole message, is still the owner's text.
+_TAG = re.compile(r"^<<<(own_timeline|day_memory|emoji_hint):(?:\d{4}-\d{2}-\d{2}:)?([0-9a-f]{32})>>>\n")
+_ORDER = {"own_timeline":0, "day_memory":1, "emoji_hint":2}
+
+
+def _texts(rows):
+    for row in rows:
+        if not isinstance(row,dict) or row.get("role") != "user":
+            continue
+        parts = row.get("content")
+        if isinstance(parts,str):
+            yield parts
+        elif isinstance(parts,list):
+            for part in parts:
+                if isinstance(part,dict) and part.get("type") == "text":
+                    yield str(part.get("text") or "")
+
+
+class OwnerOrder:
+    """Final provider projection. All previous guards, filtering and echo scrubbing stay in force."""
+    def __init__(self, previous, prompt, media, notes, current):
+        self.previous, self.prompt, self.media = previous, prompt, media
+        self.notes, self.current = notes, current
+
+    def _target(self, rows):
+        if not self.current():
+            return None
+        for i in range(len(rows)-1,-1,-1):
+            if is_synthetic_user_message(rows, i, has_inbound_image=bool(self.media)):
+                continue
+            parts = rows[i].get("content")
+            if isinstance(parts,str):
+                return i if self.prompt and parts.strip()==self.prompt else None
+            if not isinstance(parts,list) or not parts:
+                return None
+            text = str(parts[0].get("text") or "").strip()
+            if self.prompt:
+                return i if self.prompt == text else None
+            if self.media and any(p.get("type") in self.media for p in parts):
+                return i
+            return None
+        return None
+
+    def arrange(self, original, packet):
+        # Do not rely on an offset in history. Compression and legacy filtering can remove pairs.
+        old = original.get("messages", [])
+        new = packet.get("messages", [])
+        if not isinstance(old,list) or not isinstance(new,list):
+            return packet
+        present = {t for t in _texts(old) if t.startswith("<<<")}
+        background = []
+        result = list(new)
+        for i,row in enumerate(new):
+            if not isinstance(row,dict) or row.get("role")!="user":
+                continue
+            parts = row.get("content")
+            if not isinstance(parts,list):
+                continue
+            end = len(parts)
+            while end:
+                item = parts[end-1]
+                text = item.get("text","") if isinstance(item,dict) and item.get("type")=="text" else ""
+                hit = _TAG.match(text)
+                if not hit or text in present or not text.endswith(f"<<<end {hit[1]}:{hit[2]}>>>"):
+                    break
+                background.append((_ORDER[hit[1]],item))
+                end -= 1
+            if end < len(parts):
+                rest = parts[:end]
+                # A previously plain-text continuation is still a string after moving its hint.
+                pos = i+len(old)-len(new)
+                if 0<=pos<len(old) and isinstance(old[pos],dict) and isinstance(old[pos].get("content"),str):
+                    if rest == [{"type":"text","text":old[pos]["content"]}]:
+                        rest = old[pos]["content"]
+                result[i] = {**row, "content":rest}
+        idx = self._target(result)
+        if idx is None:
+            # No trusted current message. Never attach private context to a continuation or a tool image.
+            return {**packet, "messages":result}
+        row = result[idx]
+        parts = row["content"]
+        if isinstance(parts,str):
+            parts = [{"type":"text","text":parts}]
+        # Only literal server-provided temporary notes can move ahead of the actual utterance.
+        # Preserve relative order of the original prompt, each image, audio and all following tool events.
+        first, other = [], []
+        for j,part in enumerate(parts):
+            if j and part.get("type")=="text" and part.get("text") in self.notes:
+                first.append(part)
+            else:
+                other.append(part)
+        if first or background:
+            lead = [v for _,v in sorted(background, key=lambda pair:pair[0])]
+            result[idx] = {**row, "content":[*lead,*first,*other]}
+        return {**packet,"messages":result}
+
+    async def create(self, send, payload, **options):
+        async def dispatch(**packet):
+            try:
+                ready = self.arrange(payload, packet)
+            except Exception:
+                # A malformed optional note cannot break chat or cause a retry.
+                ready = {**packet,"messages":payload.get("messages",[])}
+            return await send(**ready)
+        if self.previous is None:
+            return await dispatch(**payload, **options)
+        return await self.previous.create(dispatch,payload,**options)

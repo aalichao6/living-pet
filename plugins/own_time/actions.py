@@ -247,6 +247,49 @@ class Choice:
         return self.tool in READ_ONLY or (self.tool == "drawer" and self.args["action"] in ("list", "read"))
 
 
+REQUIRED = {
+    "write_diary":"content", "post_qzone":"content", "reply_comment":"tid content comment_id",
+    "mark_screen":"target", "remember":"content", "pin_memory":"keyword",
+    "view_sticker":"name", "send_sticker":"name", "say_to_owner":"text", "write_to_mom":"text",
+    "web_research":"query", "room_activity":"action", "workspace_work":"goal",
+    "bili_look":"bvid", "bili_comments":"bvid", "bili_comment":"bvid text", "bili_reply":"bvid comment_id text",
+    "paint_picture":"scene", "save_material":"source",
+}
+
+
+class NeedsInput(ValueError):
+    """Recoverable missing information. Contains field names, never field values."""
+
+
+# Only closed navigation terms can pass between a private focus and a room action.
+MAP_WORDS=frozenset(("阳台观景窗 躺椅 花盆 书桌 衣柜 洗手台 马桶 淋浴 洗衣机 画廊墙 餐桌 饮水机 电视 茶几 沙发 书架 "
+    "冰箱 水槽 灶台 鞋柜 卧床 圣诞树 水晶球 菜园 西草地 后草坡 木台 伞座 熟食店 暖柜 甜品店 甜品柜 全景窗 海底长椅 玻璃楼梯 花丛 树").split())
+def direction_target(action,text):
+    if not isinstance(text,str) or len(text)>60:return False
+    if action=="turn":
+        m=re.fullmatch(r"at +(\S+)",text)
+        if m:return m[1] in MAP_WORDS
+        return bool(re.fullmatch(r"(?:back|front|(?:left|right|up|down)(?: +\d{1,3}(?:\.\d{1,3})?)?|to +-?\d{1,3}(?:\.\d{1,3})?(?: +-?\d{1,2}(?:\.\d{1,3})?)?)",text))
+    if action=="wander":
+        m=re.fullmatch(r"(?:near +(\S+)|around +(\S+) +(?:left|right|behind))",text)
+        if m:return (m[1] or m[2]) in MAP_WORDS
+        return bool(re.fullmatch(r"(?:resume|(?:forward|back|left|right) +\d{1,2}(?:\.\d{1,3})?|-?\d{1,3}(?:\.\d{1,6})? *[,，] *-?\d{1,3}(?:\.\d{1,6})?)",text))
+    return False
+
+def require_inputs(tool, args):
+    fields = REQUIRED.get(tool,"").split()
+    if tool=="drawer" and args.get("action")=="read":
+        fields.append("name")
+    if tool=="drawer" and args.get("action") in ("write","append"):
+        fields += ["name","content"]
+    if tool=="room_activity" and args.get("action") in (
+            "wander","turn","use","go","clip","remember","garden_resume","garden_drop","change_outfit","switch_outfit","take_snack","snack_eat","buy_dessert","shop_buy","eat_dessert","buy_meal","eat_meal"):
+        fields.append("target")
+    missing = [k for k in fields if args.get(k) is None or isinstance(args[k],str) and not args[k].strip()]
+    if missing:
+        raise NeedsInput(TOOLS[tool].label + "还缺 " + "、".join(missing) + "，本次未执行。可以补充、改选或休息。")
+
+
 def make_choice(tool, args, today, *, sample=None):
     if not isinstance(tool, str) or tool not in TOOLS or not isinstance(args, dict):
         raise ValueError("tool_not_allowed")
@@ -254,6 +297,7 @@ def make_choice(tool, args, today, *, sample=None):
     if set(args) - set(spec.fields.split()):
         raise ValueError("unexpected_arguments")
     args = dict(args)
+    require_inputs(tool,args)
     for name, value in args.items():
         if name in ("limit", "seconds", "friends_only"):
             if type(value) not in (int, float) or not math.isfinite(value):
@@ -338,34 +382,116 @@ def make_choice(tool, args, today, *, sample=None):
         action,target=args.get("action",""),args.get("target","")
         if args.get("wait","finish") not in ("finish","check"):
             raise ValueError("invalid_room_wait")
-        if action not in {"window","boil","brew","brew_cocoa","make_tea","make_cocoa","sip","tea_window","cocoa_window","serve_owner","take_snack","eat_snack","snack_eat","change_outfit","switch_outfit","stop","wake","sleep","toilet","use","garden_care","garden_resume","garden_drop","whale_lamp","lamp_on","lamp_off","go","clip","look","recall","remember","status"} or len(target)>120:
+        if action not in {"window","boil","brew","brew_cocoa","make_tea","make_cocoa","sip","tea_window","cocoa_window","serve_owner","take_snack","eat_snack","snack_eat","buy_dessert","shop_buy","eat_dessert","buy_meal","eat_meal","change_outfit","switch_outfit","tree_light","snow_globe","stop","wake","sleep","toilet","use","garden_care","garden_resume","garden_drop","whale_lamp","lamp_on","lamp_off","wander","turn","go","clip","look","recall","remember","status"} or len(target)>120:
             raise ValueError("invalid_room_action")
+        if action in ("wander","turn") and target and not direction_target(action,target):
+            raise ValueError("invalid_room_direction")
+        if action=="stop" and target and not re.fullmatch(r"[a-f0-9]{12}",target):
+            raise ValueError("invalid_room_route")
         if action=="use" and not re.fullmatch(r"[a-z_]+/[a-z0-9_]+",target):
             raise ValueError("invalid_room_use")
         if action in ("garden_resume","garden_drop") and not re.fullmatch(r"garden-[1-9][0-9]{0,18}",target):
             raise ValueError("invalid_garden_target")
+        if action=="tree_light":
+            raw_t=target.strip()
+            low_t=raw_t.lower()
+            if not raw_t or raw_t in ("切换","换模式") or low_t in ("toggle","cycle","next"):
+                target=""
+            else:
+                target={
+                    "twinkle":"twinkle","blink":"twinkle","sparkle":"twinkle","starlight":"twinkle",
+                    "闪烁":"twinkle","星光":"twinkle","星光闪烁":"twinkle","闪":"twinkle","闪灯":"twinkle",
+                    "steady":"steady","warm":"steady","on":"steady",
+                    "常亮":"steady","暖光":"steady","暖光常亮":"steady","开":"steady","开灯":"steady","亮":"steady",
+                    "off":"off","close":"off",
+                    "关":"off","关灯":"off","熄灭":"off","灭":"off",
+                }.get(raw_t, {
+                    "twinkle":"twinkle","blink":"twinkle","sparkle":"twinkle","starlight":"twinkle",
+                    "steady":"steady","warm":"steady","on":"steady",
+                    "off":"off","close":"off",
+                }.get(low_t, ""))
+                if target not in {"twinkle","steady","off"}:
+                    raise ValueError("invalid_tree_light_target")
+            args["target"]=target
+        if action=="snow_globe":
+            raw_g=target.strip()
+            low_g=raw_g.lower()
+            if not raw_g:
+                target=""
+            else:
+                target={
+                    "play":"play","wind":"play","start":"play","on":"play",
+                    "摇":"play","摇雪花":"play","摇一摇":"play","上发条":"play","拧发条":"play","放八音盒":"play","播放":"play","放音乐":"play",
+                    "shake":"shake","snow":"shake",
+                    "轻摇":"shake","只摇雪花":"shake","飘雪":"shake","下雪":"shake",
+                    "stop":"stop","pause":"stop","off":"stop",
+                    "停":"stop","停止":"stop","停下来":"stop","关":"stop","关掉":"stop",
+                    "silent_night":"silent_night","silentnight":"silent_night","silent night":"silent_night","平安夜":"silent_night","《平安夜》":"silent_night",
+                    "merry_christmas":"merry_christmas","merrychristmas":"merry_christmas","merry christmas":"merry_christmas","圣诞快乐":"merry_christmas","《圣诞快乐》":"merry_christmas","祝你圣诞快乐":"merry_christmas",
+                    "jingle_bells":"jingle_bells","jinglebells":"jingle_bells","jingle bells":"jingle_bells","铃儿响叮当":"jingle_bells","《铃儿响叮当》":"jingle_bells","叮叮当":"jingle_bells",
+                }.get(raw_g, {
+                    "play":"play","wind":"play","start":"play","on":"play",
+                    "shake":"shake","snow":"shake",
+                    "stop":"stop","pause":"stop","off":"stop",
+                    "silent_night":"silent_night","silentnight":"silent_night","silent night":"silent_night",
+                    "merry_christmas":"merry_christmas","merrychristmas":"merry_christmas","merry christmas":"merry_christmas",
+                    "jingle_bells":"jingle_bells","jinglebells":"jingle_bells","jingle bells":"jingle_bells",
+                }.get(low_g, ""))
+                if target not in {"play","shake","stop","silent_night","merry_christmas","jingle_bells"}:
+                    raise ValueError("invalid_snow_globe_target")
+            args["target"]=target
         if action in ("take_snack","snack_eat"):
             target={
                 "小鱼干":"fish","薯片":"chips","巧克力":"chocolate","大白兔奶糖":"rabbit","大白兔":"rabbit","奶糖":"rabbit",
                 "海苔":"seaweed","脆海苔":"seaweed","脆脆的海苔":"seaweed","海苔（脆脆的）":"seaweed","海苔片":"seaweed","烤海苔":"seaweed","紫菜":"seaweed",
                 "布丁":"pudding","凉布丁":"pudding","凉的布丁":"pudding","布丁（凉的）":"pudding","焦糖布丁":"pudding","小布丁":"pudding",
+                "strawberry_crepe":"strawberry_crepe","crepe":"strawberry_crepe","mille_crepe":"strawberry_crepe",
+                "草莓千层":"strawberry_crepe","草莓千层蛋糕":"strawberry_crepe","千层":"strawberry_crepe","千层蛋糕":"strawberry_crepe",
             }.get(target.strip(), target.strip().lower())
-            if target not in {"fish","chips","chocolate","rabbit","seaweed","pudding"}:
+            if target not in {"fish","chips","chocolate","rabbit","seaweed","pudding","strawberry_crepe"}:
                 raise ValueError("invalid_snack_target")
             args["target"]=target
-        if action in ("change_outfit","switch_outfit"):
+        if action in ("buy_dessert","shop_buy","eat_dessert","buy_meal","eat_meal"):
+            raw_d=target.strip()
             target={
+                "strawberry_cake":"strawberry_cake","cake":"strawberry_cake","草莓味蛋糕":"strawberry_cake","草莓蛋糕":"strawberry_cake","草莓奶油蛋糕":"strawberry_cake","奶油蛋糕":"strawberry_cake","蛋糕":"strawberry_cake",
+                "egg_tart":"egg_tart","tart":"egg_tart","eggtart":"egg_tart","蛋挞":"egg_tart","葡式蛋挞":"egg_tart","烤蛋挞":"egg_tart","现烤蛋挞":"egg_tart",
+                "饺子":"dumplings","水饺":"dumplings","热饺子":"dumplings","jiaozi":"dumplings","dumpling":"dumplings","dumplings":"dumplings",
+                "whale_cookie":"whale_cookie","鲸尾曲奇":"whale_cookie","鲸鱼曲奇":"whale_cookie","曲奇":"whale_cookie","饼干":"whale_cookie","黄油曲奇":"whale_cookie","cookie":"whale_cookie",
+                "salt_bagel":"salt_bagel","海盐贝果":"salt_bagel","贝果":"salt_bagel","海盐面包":"salt_bagel","bagel":"salt_bagel",
+                "croissant":"croissant","蜂蜜可颂":"croissant","可颂":"croissant","牛角包":"croissant","蜂蜜牛角包":"croissant",
+                "matcha_mochi":"matcha_mochi","抹茶大福":"matcha_mochi","大福":"matcha_mochi","抹茶麻薯":"matcha_mochi","麻薯":"matcha_mochi","mochi":"matcha_mochi",
+                "blueberry_donut":"blueberry_donut","蓝莓甜甜圈":"blueberry_donut","甜甜圈":"blueberry_donut","蓝莓圈":"blueberry_donut","donut":"blueberry_donut",
+                "mango_ice":"mango_ice","芒果冰淇淋":"mango_ice","冰淇淋":"mango_ice","芒果冰":"mango_ice","冰激凌":"mango_ice","芒果冰激凌":"mango_ice","ice_cream":"mango_ice",
+                "peach_yogurt":"peach_yogurt","蜜桃酸奶杯":"peach_yogurt","桃子酸奶":"peach_yogurt","蜜桃酸奶":"peach_yogurt","酸奶":"peach_yogurt","酸奶杯":"peach_yogurt","yogurt":"peach_yogurt",
+                "shrimp_rice":"shrimp_rice","鲜虾饭团":"shrimp_rice","饭团":"shrimp_rice","虾仁饭团":"shrimp_rice","虾饭团":"shrimp_rice","onigiri":"shrimp_rice",
+                "cheese_sandwich":"cheese_sandwich","芝士三明治":"cheese_sandwich","三明治":"cheese_sandwich","芝士吐司":"cheese_sandwich","奶酪三明治":"cheese_sandwich","sandwich":"cheese_sandwich",
+                "chongqing_noodles":"chongqing_noodles","chongqing_beef_noodles":"chongqing_noodles","beef_noodles":"chongqing_noodles","noodles":"chongqing_noodles","重庆小面（牛肉）":"chongqing_noodles","重庆小面(牛肉)":"chongqing_noodles","重庆牛肉小面":"chongqing_noodles","牛肉重庆小面":"chongqing_noodles","牛肉小面":"chongqing_noodles","重庆小面":"chongqing_noodles","牛肉面":"chongqing_noodles","小面":"chongqing_noodles",
+                "脆皮烧鸭饭":"duck_rice","烧鸭饭":"duck_rice","烧鸭":"duck_rice",
+                "蜜汁叉烧":"char_siu","叉烧":"char_siu","蜜汁叉烧肉":"char_siu",
+                "葱油鸡腿":"scallion_chicken","鸡腿":"scallion_chicken","葱油鸡":"scallion_chicken",
+                "五香卤豆干":"braised_tofu","卤豆干":"braised_tofu","豆干":"braised_tofu","卤香干":"braised_tofu",
+            }.get(raw_d, raw_d.lower())
+            if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", target):
+                raise ValueError("invalid_dessert_target")
+            args["target"]=target
+        if action in ("change_outfit","switch_outfit"):
+            raw_o=target.strip()
+            outfit_aliases={
                 "原版":"default","原来":"default","原来那套":"default","蓝白":"default","蓝白裙":"default","女仆裙":"default","蓝白女仆裙":"default","original":"default","maid":"default",
                 "新衣服":"claude_hoodie","卫衣":"claude_hoodie","小黄花":"claude_hoodie","小黄花卫衣":"claude_hoodie","小黄花卫衣套":"claude_hoodie","米白卫衣":"claude_hoodie","claude":"claude_hoodie","hoodie":"claude_hoodie","new":"claude_hoodie",
                 "雪落鲸背":"snow_whale","冬夜暖光":"snow_whale","雪落鲸背（冬夜暖光）":"snow_whale","雪落鲸背(冬夜暖光)":"snow_whale","冬装":"snow_whale","冬日雪花":"snow_whale","冬日雪花套":"snow_whale","雪花冬装":"snow_whale","蓝白冬装":"snow_whale","毛绒冬装":"snow_whale","贝雷帽冬装":"snow_whale","winter":"snow_whale","snow":"snow_whale","winter_snow":"snow_whale","snow_whale":"snow_whale",
                 "春和景明-百褶藏鲸":"song_whale","春和景明·百褶藏鲸":"song_whale","春和景明百褶藏鲸":"song_whale","百褶藏鲸":"song_whale","春和景明":"song_whale","宋韵寻鲸":"song_whale","宋韵寻鲸（春和景明）":"song_whale","宋韵寻鲸(春和景明)":"song_whale","汉服":"song_whale","宋制汉服":"song_whale","宋制":"song_whale","宋韵":"song_whale","褙子":"song_whale","花灯汉服":"song_whale","古装":"song_whale","song_whale":"song_whale","song_hanfu":"song_whale","hanfu":"song_whale","song":"song_whale",
-            }.get(target.strip(), target.strip().lower())
-            if target not in {"default","claude_hoodie","snow_whale","song_whale"}:
+                "xmas_cloak":"xmas_cloak","christmas":"xmas_cloak","xmas":"xmas_cloak","christmas_cloak":"xmas_cloak","糖霜小鲸":"xmas_cloak","红白圣诞小斗篷":"xmas_cloak","圣诞小斗篷":"xmas_cloak","圣诞斗篷":"xmas_cloak","圣诞装":"xmas_cloak","圣诞新衣":"xmas_cloak","圣诞冬日新衣":"xmas_cloak","圣诞小鲸斗篷":"xmas_cloak","红白斗篷":"xmas_cloak","红白圣诞裙":"xmas_cloak","圣诞斗篷裙":"xmas_cloak",
+                "fluff_whale":"fluff_whale","fluff":"fluff_whale","sweater":"fluff_whale","knit":"fluff_whale","雪绒鲸":"fluff_whale","雪绒":"fluff_whale","针织毛衣":"fluff_whale","斜领毛衣":"fluff_whale","米白毛衣":"fluff_whale","白毛衣":"fluff_whale","毛衣":"fluff_whale","毛线帽":"fluff_whale","粗针织":"fluff_whale","毛边短靴":"fluff_whale",
+            }
+            target=outfit_aliases.get(raw_o, outfit_aliases.get(raw_o.lower(), raw_o.lower()))
+            if target not in {"default","claude_hoodie","snow_whale","song_whale","xmas_cloak","fluff_whale"}:
                 raise ValueError("invalid_outfit_target")
             args["target"]=target
         args["action"]=action
         identity=(tool,action,target)
-        label += " · "+action+(f"({target})" if target and action in ("use","take_snack","snack_eat","change_outfit","switch_outfit","garden_resume","garden_drop") else "")
+        label += " · "+action+(f"({target})" if target and action in ("wander","turn","use","take_snack","snack_eat","buy_dessert","shop_buy","eat_dessert","buy_meal","eat_meal","change_outfit","switch_outfit","garden_resume","garden_drop","tree_light","snow_globe") else "")
     elif tool == "workspace_work":
         goal = args.get("goal", "")
         if not 1 <= len(goal) <= 200 or not any(c.isalnum() for c in goal) or any(
@@ -439,6 +565,10 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
     if not method:
         return Outcome("idle", "现有工具不可用")
     args = dict(choice.args)
+    try:
+        require_inputs(choice.tool,args)
+    except NeedsInput as exc:
+        return Outcome("idle",str(exc),cause="waiting")
     if choice.tool in ("web_research", "workspace_work", "room_activity"):
         value = await method(event.own_time, **args)
         status = value.get("status")
@@ -510,10 +640,17 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
         if status == "finished" and value.get("candidates") == 0:
             return bili_outcome("done", "查询结束，没有候选，也没有阅读或播放", cause="empty")
         return bili_outcome("idle", reason or ("只取得候选，没读到可用材料" if value.get("candidates") else "这轮没有读到可用材料"))
-    if choice.tool == "post_qzone" and args.get("image"):
-        args["image"] = str(sticker_path(args["image"]))
-    if choice.tool == "send_sticker":
-        sticker_path(args.get("name", ""))
+    if choice.tool == "send_sticker" or choice.tool=="post_qzone" and args.get("image"):
+        try:
+            image=sticker_path(args.get("image") if choice.tool=="post_qzone" else args.get("name",""))
+        except ValueError as exc:
+            if str(exc) not in ("invalid_sticker","unknown_sticker","missing_sticker"):
+                return Outcome("idle","表情索引不可读，未发送",cause="technical")
+            return Outcome("idle","没有找到对应表情，未发送。可用 list_stickers 选已有文件名，发说说也可自行改成纯文字。",cause="waiting")
+        except OSError:
+            return Outcome("idle","表情库暂时无法读取，未发送",cause="technical")
+        if choice.tool == "post_qzone":
+            args["image"] = str(image)
     value = await method(event, **args)
     detail_limit = 6000 if choice.tool in ("read_qzone_comments", "bili_comments", "browse_album", "browse_materials") else 2000
     if not isinstance(value, str) or not (detail := excerpt(value.strip(), detail_limit)):
@@ -531,11 +668,46 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
         if detail == f"{day} 那天没写日记。" or (header.startswith(f"（下面是 {day} 那天的日记原文，") and sep and not body.strip()):
             return Outcome("done", "已查询当天日记，没有可读正文", cause="empty")
         return Outcome("idle", "日记读取未获确认", cause="technical")
+    if ((choice.tool=="write_to_mom" and detail.startswith("信纸写入结果待核对"))
+            or (choice.tool=="remember" and detail.startswith(("记忆写入没有拿到完整回执","屏幕观察写入结果待核对")))):
+        return Outcome("uncertain", "保存结果待核对，先查看原记录", detail)
+    if (choice.tool=="paint_picture" and detail.startswith("图片已保存，画册登记待核对")
+            or choice.tool=="save_material" and detail.startswith("素材图片已保存，素材目录登记待核对")):
+        return Outcome("partial", "图片文件已保存，目录登记待核对", detail, "图片已保存，登记未确认", cause="unconfirmed")
+    if choice.tool=="paint_picture" and detail.startswith("这次没能确认图片已保存。"):
+        # 只给本轮行动流水写固定结果，异常正文、临时链接和画面描述都不入账。
+        notes = []
+        for phrase, label in (
+            ("等候出图超时", "等候出图超时"),
+            ("代理虚拟 IP", "代理虚拟地址阻止下载"),
+            ("代理下无法确认", "代理下未能确认真实公网地址"),
+            ("未通过安全检查", "图片地址未通过安全检查"),
+            ("图片跳转次数过多", "图片跳转过多"),
+            ("无法解析图片地址", "图片地址解析失败"),
+            ("图片下载超时", "下载超时"),
+            ("图片下载连接失败", "下载连接失败"),
+            ("图片服务器未返回", "图片服务器未返回成图"),
+            ("图片大小不符合", "图片大小未通过检查"),
+            ("图片传输格式", "不支持图片传输格式"),
+            ("本阶段可用时间已用完", "画笔等待时间用完"),
+            ("生成服务请求超时", "画笔请求超时"),
+            ("生成服务返回错误", "生成服务报错"),
+            ("生成服务响应无法解析", "出图响应无法解析"),
+        ):
+            if phrase in detail:
+                notes.append(label)
+        reason = "，".join(notes) if notes else "画笔没有取得可用结果"
+        return Outcome("idle",reason+"，未确认保存，未分享",detail,cause="technical")
+    if (choice.tool=="paint_picture" and detail.startswith(("画笔本次等待时间已用完","这次没能确认图片已保存"))
+            or choice.tool=="pc_watch" and detail.startswith(("录屏没成功","看屏幕失败","录到了，但抽帧失败"))
+            or choice.tool=="recall" and detail.startswith("记忆文件没读完整")):
+        return Outcome("idle","未取得可用结果", detail, cause="technical")
     if choice.tool == "paint_picture" and detail.startswith("画好了：《"):
         first_line = detail.splitlines()[0]
-        if "已把这张画发给爹看了" in first_line:
+        wants_share = args.get("share_with_dad") is True
+        if wants_share and getattr(event.own_time,"delivery_confirmed",False):
             share_tag = "已发给爹"
-        elif "发给爹的结果待确认" in first_line:
+        elif wants_share and ("发给爹的结果待确认" in first_line or "已把这张画发给爹看了" in first_line):
             share_tag = "发给爹结果待确认"
         else:
             share_tag = "收进画册未发给爹"
@@ -548,18 +720,20 @@ async def run_choice(choice, service, event, *, resume_id=None, exclude_bvids=()
         parts = [share_tag]
         if ref_tag and ref_tag not in review:
             parts.append(f"参考{ref_tag}")
-        if review:
-            parts.append(f"实际画面：{review}")
+        reviewed = bool(review and "本次看图复盘未成功" not in detail and "【复盘状态】未确认" not in detail)
+        parts.append(f"实际画面：{review}" if reviewed else "画面未核实")
         evidence = "｜".join(parts)
         if share_tag == "发给爹结果待确认":
-            return Outcome("partial", "画已收进画册，发给爹结果待核对", detail, evidence)
-        return Outcome("done", "画好了并完成看图复盘", detail, evidence)
+            return Outcome("partial", "画已收进画册，发给爹结果待核对", detail, evidence, cause="unconfirmed")
+        return Outcome("done", "画好了并完成看图复盘" if reviewed else "已收进画册，画面还没核实", detail, evidence)
     if choice.tool == "save_material" and detail.startswith("收进素材库了：《"):
         summary = ""
         for ln in detail.splitlines():
             if ln.startswith("【自己看一眼的素材画面】"):
                 summary = ln.removeprefix("【自己看一眼的素材画面】").strip()[:90]
                 break
+        if not summary or "本次看图识别未成功" in detail or "【识别状态】未确认" in detail:
+            return Outcome("done", "已收进素材库，画面还没核实", detail, "素材已保存｜画面未核实")
         evidence = f"已收进素材库｜画面：{summary}" if summary else "已收进素材库"
         return Outcome("done", "已收进素材库并完成看图识别", detail, evidence)
     success = spec.success

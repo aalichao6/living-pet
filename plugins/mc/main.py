@@ -26,7 +26,7 @@ from .numen_chat import NumenChat
 OWNER = IDS.owner_qq
 MAX_SECONDS = 30.0     # 一次最多走 30 秒
 PX_PER_DEG = 5.5       # 实测：480px 约 90 度
-FFMPEG = (r"./home/")      # 鼠标像素/角度（转 90 度约 1080px）
+FFMPEG = BINS.ffmpeg      # 鼠标像素/角度（转 90 度约 1080px）
 COOLDOWN = 0.0       # 不再等，走路可以连着来
 _last_action = 0.0
 

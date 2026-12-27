@@ -11,7 +11,10 @@ function syncPetNameUI(rawName) {
   const chatNote = document.querySelector('.chat-note'); if (chatNote) chatNote.textContent = `房间私聊 · 与主人 QQ 共用${n}的对话和房间经历`;
   const gH2 = document.querySelector('#gardenPanel h2'); if (gH2) gH2.textContent = `${n}的菜园`;
   const invBtn = document.querySelector('[data-invite-lower]'); if (invBtn) invBtn.textContent = `请${n}去海底窗前`;
+  const xmasNote = document.getElementById('christmasNote'); if (xmasNote) xmasNote.textContent = `送给${n}的 2026 圣诞礼物`;
 }
+import {deliPanel} from './deli-ui.js';
+import {boardDefaults,atlasItems} from './bakery-goods.js';
 import {safePoint} from './walkways.js';
 import {deckY,floorLevel,lowerRooms} from './lower-layout.js';
 import { endpoint,reflectAccess,needsUnlock,syncChat,wireChat,invite } from './room-client.js';
@@ -23,6 +26,7 @@ import { SpriteActor, CLIPS } from './actor.js';
 import { createGardenClient } from './garden-client.js';
 import { createGardenWorld } from './garden-world.js';
 import { getGardenFraming } from './garden-camera.js';
+import { createChristmasAudio, MELODIES } from './christmas-audio.js?v=20261225';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -30,6 +34,7 @@ const SHOT = params.get('shot') === '1';
 const SHOT_VIEW = params.get('shotView') || (params.get('pov') === '1' ? 'eyes' : 'overview');
 const SHOT_LOOK = params.get('shotLook') || 'forward';
 const INITIAL_CAM = params.get('cam');
+import {eyeFrame} from './sight.js';
 const INITIAL_ROOM = params.get('room');
 
 const isTouch = matchMedia('(pointer: coarse)').matches || innerWidth < 760;
@@ -426,13 +431,13 @@ async function startTvCast() {
 const scene = world.scene;
 let gardenController = null;
 
-// 点击移动用的透明拾取面：放在所有地面装饰之上、家具之下。
+// 点击移动用的透明拾取面：覆盖主屋、菜园、连接步道与海风甜品店。
 const pickFloor = new THREE.Mesh(
-  new THREE.PlaneGeometry(14.4, 16.8),
+  new THREE.PlaneGeometry(38, 28),
   new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
 );
 pickFloor.rotation.x = -Math.PI / 2;
-pickFloor.position.set(6.0, 0.12, .6);
+pickFloor.position.set(10, 0, 1.8);
 pickFloor.name = 'pick-floor';
 pickFloor.renderOrder = -1;
 scene.add(pickFloor);
@@ -592,13 +597,17 @@ const OUTFIT_LABELS = Object.freeze({
   default: '蓝白女仆裙',
   claude_hoodie: '小黄花卫衣套',
   snow_whale: '雪落鲸背（冬夜暖光）',
-  song_whale: '春和景明-百褶藏鲸'
+  song_whale: '春和景明-百褶藏鲸',
+  xmas_cloak: '糖霜小鲸',
+  fluff_whale: '雪绒鲸'
 });
 const OUTFIT_SHORT = Object.freeze({
   default: '蓝白裙',
   claude_hoodie: '小黄花卫衣',
   snow_whale: '雪落鲸背',
-  song_whale: '百褶藏鲸'
+  song_whale: '百褶藏鲸',
+  xmas_cloak: '糖霜小鲸',
+  fluff_whale: '雪绒鲸'
 });
 const OUTFIT_IDS = Object.freeze(Object.keys(OUTFIT_LABELS));
 function nextOutfitId(cur) {
@@ -640,11 +649,18 @@ function applyCharVisibility() {
 }
 
 // ── 相机 ──────────────────────────────────────────────────────────────────
-const VIEW = {
-  target: new THREE.Vector3(6.7, 0.35, 4.6),
+const INITIAL_VIEW = Object.freeze({
+  target: Object.freeze([6.7, 0.35, 4.6]),
   az: -0.62,
   elev: 1.0,
   radius: 19.2,
+  fov: 40
+});
+const VIEW = {
+  target: new THREE.Vector3(...INITIAL_VIEW.target),
+  az: INITIAL_VIEW.az,
+  elev: INITIAL_VIEW.elev,
+  radius: INITIAL_VIEW.radius,
   mode: 'overview',
   fpRoom: 'living',
   fpPos: new THREE.Vector3(4.7, 1.55, 7.0),
@@ -671,10 +687,19 @@ const ROOM_CAM = {
   balcony: { center: [4.6, 8.2], az: 0.15, elev: 0.72, r: 7.0 },
   foyer: { center: [1.0, 6.2], az: -0.55, elev: 0.76, r: 5.2 },
   garden: { center: [6.6, -3.8], az: -2.92, elev: .85, r: 9.2 },
-  yard: { center: [-.65, 3.0], az: -1.8, elev: .75, r: 7 }
+  yard: { center: [-.65, 3.0], az: -1.8, elev: .75, r: 7 },
+  deli_path: { center: [17.1, .25], az: -1.26, elev: .76, r: 10.5 },
+  deli: { center: [21.7, 3.48], az: -1.24, elev: .85, r: 8.8 },
+  bakery_path: { center: [15.8, -1.6], az: -1.02, elev: .76, r: 9.0 },
+  bakery: { center: [20.1, -3.4], az: -1.16, elev: .68, r: 8.6 }
 };
 
 const FP_PRESETS = {
+  west:{pos:[-2,1.62,6.27],look:[-4.9,1.28,1.60],label:'西侧草地'},
+  east:{pos:[14.1,1.61,3.4],look:[18.5,1.25,2.3],label:'东侧草地'},
+  north:{pos:[6.2,1.63,-9.7],look:[6.17,1.27,-6.9],label:'菜园后草坡'},
+  lookout:{pos:[16.42,1.65,4.5],look:[16.5,1.29,9],label:'看海木台'},
+  patio:{pos:[17.18,1.55,-4.8],look:[15.46,1.05,-5.42],label:'遮阳伞座'},
   observatory:{pos:[8.34,-2.35,9.72],look:[8.34,-2.46,18.5],label:'负一楼'},
   sea_stairs:{pos:[3.61,-2.45,12.96],look:[7,-2.46,13.2],label:'海景楼梯'},
   living: { pos: [4.10, 1.55, 6.63], look: [6.50, 1.0, 2.95], label: '客厅' },
@@ -687,8 +712,25 @@ const FP_PRESETS = {
   balcony: { pos: [6.75, 1.66, 7.98], look: [5.8, .83, 12.0], label: '阳台' },
   foyer: { pos: [1.55, 1.55, 6.9], look: [0.15, 1.2, 5.55], label: '玄关' },
   garden: { pos: [.72, 1.55, -3.6], look: [6.2, .85, -4.6], label: '菜园' },
-  yard: { pos: [-.65, 1.55, 3], look: [-.65, 1, -3.6], label: '屋外小径' }
+  yard: { pos: [-.65, 1.55, 3], look: [-.65, 1, -3.6], label: '屋外小径' },
+  deli_path: { pos:[16.32,1.5,-1.6], look:[19.66,1.52,2.73], label:'暖潮小径' },
+  deli: { pos:[19.79,1.57,1.69], look:[23,1.43,3.23], label:'暖潮熟食店' },
+  bakery_path: { pos: [13.48, 1.52, -3.59], look: [18.6, 1.86, -3.38], label: '甜品店步道' },
+  bakery: { pos: [19.72, 1.602, -1.18], look: [20.13, 1.38, -4.58], label: '海风甜品店' }
 };
+function atMealSeat(her){
+  return her?.room==='deli' && her.spot==='window' && her.pose==='sit' && !her.walking;
+}
+const standingSpriteScale=actor.group.scale.clone();
+function seatSprite(her){
+  // The original 640x360 videos share a half-width travel card. Fit them to
+  // their native aspect only at this table; other outfits already scale by aspect.
+  actor.group.scale.copy(standingSpriteScale);
+  if(!atMealSeat(her))return;
+  actor.group.scale.multiplyScalar(.78);
+  if(actor.outfit==='default')actor.group.scale.x*=2;
+  actor.group.position.y-=.069;
+}
 function setFP(room, snap = true) {
   if (room === 'garden' && gardenController) {
     gardenController.setOpen(true);
@@ -696,6 +738,10 @@ function setFP(room, snap = true) {
   }
   const p = FP_PRESETS[room] || FP_PRESETS.living;
   VIEW.fpRoom = FP_PRESETS[room] ? room : 'living';
+  if(!SHOT){
+    camera.fov=room==='deli'?64:['bakery','bakery_path','deli_path'].includes(room)?57:40;
+    camera.updateProjectionMatrix();
+  }
   if (snap) {
     VIEW.fpPos.set(...p.pos);
     VIEW.fpLook.set(...p.look);
@@ -705,28 +751,56 @@ function setFP(room, snap = true) {
   }
   updateRoomsUI();
 }
+let giftFocusKey = null;
 function setMode(mode, requestedRoom = null) {
+  giftFocusKey = null;
   VIEW.mode = mode;
   if (mode !== 'overview') VIEW.follow = false;
   document.querySelectorAll('#cams button').forEach((b) => b.classList.toggle('active', b.dataset.cam === mode));
   const fp = mode === 'first';
+  if(camera.view?.enabled)camera.clearViewOffset();
+  if(!SHOT && !gardenController?.isOpen){
+    const activeRoom=requestedRoom||state?.her?.room||VIEW.fpRoom;
+    camera.fov=mode==='eyes'?57:fp && (['bakery','bakery_path','deli','deli_path'].includes(activeRoom))?57:40;
+    camera.updateProjectionMatrix();
+  }
   $('rooms').classList.toggle('show', fp);
   world.setCeilingVisible(mode !== 'overview');
   world.setLabelsVisible(mode === 'overview');
   applyRoofPref(false);
   if (fp) setFP(requestedRoom || state?.her?.room || VIEW.fpRoom);
-  if (mode === 'eyes') $('bubble').classList.remove('show');
+  if (mode === 'eyes') {
+    $('bubble').classList.remove('show');
+    if(state?.her)eyesCamera(state.her,sceneTime());
+    applyCharVisibility();
+    world.updateCutaway(camera.position,camLook,false);
+  }
 }
-function resetView() {
+function resetView({ announce = false } = {}) {
+  if (gardenController?.isOpen) {
+    gardenController.setOpen(false);
+    if (announce) toast('已回到初始视角');
+    return;
+  }
+  clearOpenViewKeys();
   VIEW.follow = false;
   setMode('overview');
-  VIEW.az = -0.62; VIEW.elev = 1.02; VIEW.radius = 19.2;
-  VIEW.target.set(6.7, 0.35, 4.6);
+  camera.clearViewOffset();
+  if (!SHOT) {
+    camera.fov = INITIAL_VIEW.fov;
+    camera.updateProjectionMatrix();
+  }
+  VIEW.az = INITIAL_VIEW.az;
+  VIEW.elev = INITIAL_VIEW.elev;
+  VIEW.radius = INITIAL_VIEW.radius;
+  VIEW.target.set(...INITIAL_VIEW.target);
+  if (announce) toast('已回到初始视角');
 }
 // 切到 3D 时给一个「在她正面偏侧」的半身机位：静态模型坐在沙发上也不会被靠背挡住。
 function focusCharacter() {
   const her = state?.her;
   if (!her) return;
+  giftFocusKey = null;
   const facing = (Number(her.facing) || 0) * Math.PI / 180;
   VIEW.follow = true;
   VIEW.mode = 'overview';
@@ -741,7 +815,20 @@ function focusCharacter() {
   VIEW.radius = 5.0;
 }
 
-function updateCamera(dt, display = state?.her) {
+let sceneAnchor=0;
+function sceneTime(t=performance.now()){
+  return SHOT ? state?.now : t+sceneAnchor;
+}
+function eyesCamera(her,epoch){
+  const e=eyeFrame(her,state?.life,epoch,camera.aspect);
+  if(camera.view?.enabled)camera.clearViewOffset();
+  if(camera.fov!==e.fov){camera.fov=e.fov;camera.updateProjectionMatrix();}
+  camPos.fromArray(e.pos);camLook.fromArray(e.look);
+  desiredPos.copy(camPos);desiredLook.copy(camLook);
+  camera.position.copy(camPos);
+  camera.lookAt(camLook);
+}
+function updateCamera(dt, display = state?.her, epoch=sceneTime()) {
   if (VIEW.mode === 'overview' || VIEW.shot) {
     if (VIEW.follow && !VIEW.shot && display) {
       const h = display;
@@ -768,17 +855,7 @@ function updateCamera(dt, display = state?.her) {
     );
     desiredLook.copy(VIEW.fpPos).add(dir.multiplyScalar(5));
   } else {
-    // 她的视角
-    const her = display;
-    if (her) {
-      const facing = (her.facing || 0) * Math.PI / 180;
-      const eye = (her.asleep ? 0.86 : 1.22) + (her.elev || 0);
-      desiredPos.set(her.pos[0] + Math.sin(facing) * 0.08, eye, her.pos[1] - Math.cos(facing) * 0.08);
-      desiredLook.set(her.pos[0] + Math.sin(facing) * 4, eye - (her.room === 'observatory' ? -.20 : her.room === 'balcony' && her.spot === 'chair' ? 1.05 : 0.35), her.pos[1] - Math.cos(facing) * 4);
-    } else {
-      desiredPos.set(6.3, 1.5, 5.0);
-      desiredLook.set(6.3, 1.2, 2.0);
-    }
+    if(display)return eyesCamera(display,epoch);
   }
   const k = 1 - Math.pow(0.0008, Math.min(dt, 0.06));
   camPos.lerp(desiredPos, k);
@@ -832,7 +909,7 @@ function updateOpenView(dt) {
   if (openViewKeys.has('ArrowRight')) VIEW.az -= turn;
   if (openViewKeys.has('ArrowUp')) VIEW.elev = clamp(VIEW.elev + tilt, 0.06, 1.45);
   if (openViewKeys.has('ArrowDown')) VIEW.elev = clamp(VIEW.elev - tilt, 0.06, 1.45);
-  VIEW.target.x = clamp(VIEW.target.x, -4, 15);
+  VIEW.target.x = clamp(VIEW.target.x, -4, 25);
   VIEW.target.z = clamp(VIEW.target.z, -9.5, 11);
   VIEW.target.y = clamp(VIEW.target.y, 0.15, 2.6);
 }
@@ -956,7 +1033,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!isTouch && !cameraUsesMouse()) return;
   if (VIEW.mode === 'overview') {
     VIEW.az -= dx * 0.0045;
-    VIEW.elev = clamp(VIEW.elev + dy * 0.0035, 0.2, 1.35);
+    VIEW.elev = clamp(VIEW.elev + dy * 0.0035, 0.08, 1.35);
   } else if (VIEW.mode === 'first') {
     VIEW.fpYaw -= dx * 0.004;
     VIEW.fpPitch = clamp(VIEW.fpPitch - dy * 0.003, -0.7, 0.55);
@@ -986,7 +1063,10 @@ canvas.addEventListener('lostpointercapture', () => {
 canvas.addEventListener('wheel', (e) => {
   if (SHOT) return;
   e.preventDefault();
-  if (VIEW.mode === 'overview') VIEW.radius = clamp(VIEW.radius + e.deltaY * 0.012, 3.5, gardenController?.isOpen ? 48 : 26);
+  if (VIEW.mode === 'overview') {
+    const wheelStep = VIEW.radius < 2.5 ? 0.0025 : 0.012;
+    VIEW.radius = clamp(VIEW.radius + e.deltaY * wheelStep, 0.42, gardenController?.isOpen ? 48 : 36);
+  }
 }, { passive: false });
 canvas.addEventListener('dblclick', () => { if (!SHOT) { if (gardenController?.isOpen) focusGarden(); else resetView(); } });
 
@@ -1098,9 +1178,22 @@ function unlockAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!audioCtx) audioCtx = new AC();
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().then(() => {
+        if (!SHOT && state?.life?.snowGlobe?.playing) christmasAudio.syncState(state.life.snowGlobe);
+      }).catch(() => {});
+    }
   } catch { /* 浏览器禁用音频 */ }
 }
+
+const christmasAudio = createChristmasAudio({
+  getAudioCtx: () => audioCtx,
+  isSoundOn: () => soundOn && !SHOT,
+  onEnded: () => { syncChristmasUI(); }
+});
+document.addEventListener('pointerdown', () => {
+  if (soundOn && !SHOT && (!audioCtx || audioCtx.state === 'suspended')) unlockAudio();
+}, { passive: true });
 
 function playClick() {
   if (!soundOn) return;
@@ -1175,6 +1268,7 @@ function applySoundPref() {
   }
   if (!soundOn) {
     try { clickSfx.pause(); } catch { /* 忽略 */ }
+    christmasAudio.stop();
   }
 }
 
@@ -1190,14 +1284,26 @@ function applySpriteViewPref() {
 
 function applyRoofPref(announce = false) {
   const isTranslucent = roofMode === 'translucent';
+  if(VIEW.mode==='eyes'){
+    world.setRoofMode?.('opaque');
+    world.setRoofVisible?.(true);
+    return;
+  }
   if (SHOT) {
-    const outInYard = state?.her?.room === 'garden' || state?.her?.room === 'yard' || INITIAL_ROOM === 'garden';
+    const outInYard = state?.her?.room === 'garden' || state?.her?.room === 'yard' || ['bakery_path','deli_path'].includes(state?.her?.room) || INITIAL_ROOM === 'garden';
+    const insideBakery = state?.her?.room === 'bakery';
     world.setRoofMode?.('opaque');
     world.setRoofVisible?.(VIEW.mode === 'overview' && outInYard);
+    if (insideBakery) world.setShopRoofVisible?.(false);
     return;
   }
   world.setRoofMode?.(roofMode);
-  world.setRoofVisible?.(VIEW.mode === 'overview' && !roofHidden);
+  if (VIEW.mode === 'overview') {
+    world.setRoofVisible?.(!roofHidden);
+  } else {
+    // 第一人称/她的视角下保留外部坡屋顶外观（走进室内由天花板自然封顶），不露出裸白顶板
+    world.setRoofVisible?.(true);
+  }
 
   const btn = $('btnRoofOpacity');
   if (btn) {
@@ -1294,16 +1400,28 @@ function floorPointAt(e) {
   // 只对地面平面做投影：墙/家具不参与拾取，点到桌面也落到桌脚所在的地面。
   // 预览与服务端都用 safePoint 避让家具和墙体。
   const hit = raycaster.intersectObject(pickFloor, false)[0];
-  if(camera.position.y<-.5){
-    const point=raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-deckY),new THREE.Vector3());
-    if(point && point.x>=4.14 && point.x<=12.55 && point.z>=9.15 && point.z<=14.55)return [point.x,point.z];
+  // Cast onto the actual slope of the glass stairs and onto the lower floor.
+  // Reject the far intersection when the ray first reaches a main-floor surface.
+  const ray=raycaster.ray;
+  const low=ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-deckY),new THREE.Vector3());
+  const slope=-deckY/(12.82-9);
+  const step=ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,slope),-9*slope),new THREE.Vector3());
+  if(camera.position.y<-.5||!hit||hit.point.z>=9){
+    if(step && step.x>=3.1 && step.x<=4.14 && step.z>=9 && step.z<=12.82)return [step.x,step.z];
+    if(low && low.x>=3.1 && low.x<4.14 && low.z>=12.82 && low.z<=13.65)return [low.x,low.z];
+    if(low && low.x>=4.14&&low.x<=12.55&&low.z>=9.15&&low.z<=14.55)return [low.x,low.z];
     return null;
   }
-  if (hit) return [Math.round(hit.point.x * 1000) / 1000, Math.round(hit.point.z * 1000) / 1000];
-  // 菜园地面不在小屋的木地板拾取面上；用同一水平面接住右键/拖拽落点。
-  if (gardenController?.isOpen) {
-    const ground = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.12), new THREE.Vector3());
-    if (ground) return [Math.round(ground.x * 1000) / 1000, Math.round(ground.z * 1000) / 1000];
+  if(hit){
+    let p=hit.point;
+    for(let i=0;i<3;i++){
+      const y=floorLevel(p.x,p.z);
+      if(y<-.45)break;
+      const q=ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-y),new THREE.Vector3());
+      if(!q)break;
+      p=q;
+    }
+    return [Math.round(p.x*1000)/1000,Math.round(p.z*1000)/1000];
   }
   return null;
 }
@@ -1311,7 +1429,12 @@ function floorPointAt(e) {
 function applyState(next) {
   if (!next) return;
   if(state?.unlocked && next?.unlocked && next.revision < state.revision)return;
+  if(state?.unlocked && next.unlocked && next.revision===state.revision && next.now<state.now)return;
   state = next;
+  // Room and app normally share the Windows clock. Synthetic/sample or remote clocks
+  // use a snapshot anchor. A wall clock adjustment is corrected by the next poll.
+  sceneAnchor=Math.abs(next.now-Date.now())<2000 ? Date.now()-performance.now() : next.now-performance.now();
+  if(!SHOT && next.unlocked && next.watch)watchRoom();
   world.yue.set(next);
   reflectAccess(next.unlocked);
   if(!SHOT && next.life){
@@ -1324,7 +1447,11 @@ function applyState(next) {
     if($('windowState')) $('windowState').textContent='鲸鱼灯'+(t.whaleLamp?'亮':'灭');
     applyOutfit(t.outfit || 'default');
     syncDrinkAndSnackUI(t);
+    syncBakeryUI(t);
+    syncDeli(t);
     syncWardrobeUI(t);
+    syncChristmasUI(t);
+    christmasAudio.syncState(t.snowGlobe);
     if(t.clip && t.clip.at!==lastSharedClip){lastSharedClip=t.clip.at; showPetAction(t.clip.clip,t.clip.label);}
   } else if (next.life) {
     applyOutfit(next.life.outfit || 'default');
@@ -1338,8 +1465,8 @@ function applyState(next) {
     if (next.her.walking && Array.isArray(next.her.route) && next.her.route.length > 1) {
       walkPredict = {
         points: next.her.route,
-        start: next.her.pos.slice(),
-        at: performance.now(),
+        start: next.her.routeStart ? next.her.route[0] : next.her.pos.slice(),
+        at: (next.her.routeStart || next.now)-sceneAnchor,
         speed: Math.max(0.5, Number(next.her.speed) || 1.05)
       };
     } else {
@@ -1354,6 +1481,7 @@ function applyState(next) {
     }
   }
   renderHUD();
+  if (!SHOT) applyRoofPref(false);
   if (!charDrag?.active) syncCharacter();
   if (SHOT) return;
   const bubbleText = state.her?.activity || '';
@@ -1369,8 +1497,9 @@ function renderHUD() {
   const body = state.body || state.mood || {};
   $('roomName').textContent = her.roomName || '';
   $('clock').textContent = state.clock || '--:--';
-  $('spotLabel').textContent = her.spotLabel ? `${her.spotLabel} · ` : '';
-  $('activityText').textContent = [her.activity,state.life?.external].filter(Boolean).join(' · ') || '在发呆';
+  const actLine = [her.activity, state.life?.external].filter(Boolean).join(' · ') || '在发呆';
+  $('spotLabel').textContent = her.spotLabel || '';
+  $('activityText').textContent = actLine;
   $('barEnergy').style.width = `${Math.round((body.energy ?? 0) * 100)}%`;
   $('barHunger').style.width = `${Math.round((body.hunger ?? 0) * 100)}%`;
   $('barThirst').style.width = `${Math.round((body.thirst ?? 0) * 100)}%`;
@@ -1490,6 +1619,9 @@ function clipFor(her) {
   if (Date.now() < opinionUntil && opinionClip) return opinionClip;
 
   const k = her.kind || 'idle';
+  if(state?.life?.eating && state.life.snackSource==='deli'){
+    return actor.hasNativeClip?.('eat_rice')?'eat_rice':'idle';
+  }
   if ((state?.life?.eating || state?.life?.drinking) && !her.walking && !her.asleep) return 'eat_snack';
   if (k.startsWith('garden_')) {
     if (k === 'garden_till' || k === 'garden_plant' || k === 'garden_harvest') return 'desk_tap';
@@ -1673,9 +1805,12 @@ async function act(action, extra = {}) {
     if (data.changed === false) { toast(state?.her?.asleep ? '她睡着了，先叫醒她再点' : '这里去不了，换块地面试试'); return; }
     if (data.home) applyState(data.home);
     else await poll();
+    if (['buy_dessert', 'shop_buy', 'buy_meal', 'set_shop_price'].includes(action)) {
+      gardenController?.refresh(true);
+    }
     const reactionText = data.event?.reaction;
     if (reactionText) setBubble(reactionText, 3800);
-    const msg = { pet: '她眯起眼睛，尾巴晃了一下', feed: '小鱼干被她叼走了', water: '她捧着杯子小口喝', play: '她被逗笑了', talk: '这句话贴到墙上了', sleep: '灯关了，她钻进被窝', wake: '她揉着眼睛坐起来', lamp: '灯换了状态', command: '她朝那边走过去', go: '她朝你指的地方走过去', place: '她乖乖落在你放下的地方' }[action];
+    const msg = { pet: '她眯起眼睛，尾巴晃了一下', feed: '小鱼干被她叼走了', water: '她捧着杯子小口喝', play: '她被逗笑了', talk: '这句话贴到墙上了', sleep: '灯关了，她钻进被窝', wake: '她揉着眼睛坐起来', lamp: '灯换了状态', command: '她朝那边走过去', go: '她朝你指的地方走过去', place: '她乖乖落在你放下的地方', tree_light: '迷你圣诞树换了灯光', snow_globe: '水晶球飘起了雪花' }[action];
     const lampStatus = state.env?.lamp;
     const confirmed = action === 'lamp'
       ? (extra.on && !lampStatus && state.her?.asleep ? `${petName()}睡着了，先叫醒她就能开灯。`
@@ -1709,9 +1844,23 @@ async function sendTalk() {
 function showInfo(hs) {
   $('infoTitle').textContent = hs.title || '房间';
   $('infoKind').textContent = hs.label || '';
-  $('infoSub').textContent = hs.sub || '';
+  const gift = hs.gift || '';
+  if (gift === 'christmas_tree') {
+    const mode = state?.life?.christmasTree || 'twinkle';
+    const modeLabel = state?.life?.christmasTreeLabel || TREE_MODE_LABELS[mode] || '星光闪烁';
+    $('infoSub').textContent = `${hs.sub || `送给${petName()}的客厅迷你圣诞树，挂满温暖彩灯与鲸鱼星顶。`}（当前：${modeLabel}）`;
+  } else if (gift === 'snow_globe') {
+    const sg = state?.life?.snowGlobe || {};
+    const mId = sg.melody && MELODIES[sg.melody] ? sg.melody : pickedMelody;
+    const mLabel = sg.melodyLabel || MELODIES[mId]?.label || '平安夜';
+    const sgDesc = sg.playing ? `正在飘雪演奏《${mLabel}》` : `安静摆在桌角 · 曲目《${mLabel}》`;
+    $('infoSub').textContent = `${hs.sub || `送给${petName()}的圣诞鲸鱼雪花水晶球八音盒。`}（${sgDesc}）`;
+  } else {
+    $('infoSub').textContent = hs.sub || '';
+  }
   $('info').dataset.room = hs.room || '';
   $('info').dataset.spot = hs.spot || '';
+  $('info').dataset.gift = gift;
   const swapBtn = $('infoWardrobeSwap');
   if (swapBtn) {
     const isWardrobe = hs.spot === 'wardrobe';
@@ -1720,6 +1869,29 @@ function showInfo(hs) {
       const targetId = nextOutfitId(currentOutfit);
       swapBtn.dataset.outfit = targetId;
       swapBtn.textContent = targetId === 'default' ? '换回蓝白裙' : `换${OUTFIT_SHORT[targetId] || OUTFIT_LABELS[targetId]}`;
+    }
+  }
+  $('infoOpenDeli').style.display = hs.isDeli ? '' : 'none';
+  const bakeryBtn = $('infoOpenBakery');
+  if (bakeryBtn) bakeryBtn.style.display = hs.isBakery ? '' : 'none';
+  const giftActionBtn = $('infoGiftAction');
+  const giftFocusBtn = $('infoGiftFocus');
+  if (giftActionBtn && giftFocusBtn) {
+    if (gift === 'christmas_tree') {
+      const mode = state?.life?.christmasTree || 'twinkle';
+      giftActionBtn.style.display = '';
+      giftActionBtn.textContent = mode === 'off' ? '点亮星光闪烁' : mode === 'twinkle' ? '切为暖光常亮' : '关掉树灯';
+      giftFocusBtn.style.display = '';
+      giftFocusBtn.textContent = '凑近看树';
+    } else if (gift === 'snow_globe') {
+      const sgPlaying = Boolean(state?.life?.snowGlobe?.playing) || christmasAudio.isPlaying();
+      giftActionBtn.style.display = '';
+      giftActionBtn.textContent = sgPlaying ? '停下八音盒' : '摇雪花·放八音盒';
+      giftFocusBtn.style.display = '';
+      giftFocusBtn.textContent = '凑近看水晶球';
+    } else {
+      giftActionBtn.style.display = 'none';
+      giftFocusBtn.style.display = 'none';
     }
   }
   $('info').classList.remove('hide');
@@ -1738,6 +1910,33 @@ $('infoWardrobeSwap')?.addEventListener('click', () => {
   syncWardrobeUI();
   act('change_outfit', { outfit: targetId });
 });
+$('infoOpenBakery')?.addEventListener('click', () => {
+  $('info').classList.add('hide');
+  const zone = $('bakeryZone');
+  if (zone) {
+    zone.open = true;
+    zone.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+});
+$('infoGiftAction')?.addEventListener('click', () => {
+  const gift = $('info').dataset.gift;
+  $('info').classList.add('hide');
+  if (gift === 'christmas_tree') {
+    const cur = state?.life?.christmasTree || 'twinkle';
+    const next = cur === 'off' ? 'twinkle' : cur === 'twinkle' ? 'steady' : 'off';
+    triggerTreeLight(next);
+  } else if (gift === 'snow_globe') {
+    const sgPlaying = Boolean(state?.life?.snowGlobe?.playing) || christmasAudio.isPlaying();
+    if (sgPlaying) triggerSnowGlobeStop();
+    else triggerSnowGlobePlay(pickedMelody);
+  }
+});
+$('infoGiftFocus')?.addEventListener('click', () => {
+  const gift = $('info').dataset.gift;
+  $('info').classList.add('hide');
+  if (gift === 'christmas_tree') focusChristmasTree();
+  else if (gift === 'snow_globe') focusSnowGlobe();
+});
 
 function toast(text) {
   const el = $('toast');
@@ -1754,11 +1953,104 @@ function setBubble(text, ms = 4500) {
   bubbleUntil = Date.now() + ms;
 }
 
-const SNACK_LABELS = Object.freeze({ fish: '小鱼干', chips: '薯片', chocolate: '巧克力', rabbit: '大白兔奶糖', seaweed: '海苔', pudding: '布丁' });
+const SNACK_LABELS = Object.freeze({ fish: '小鱼干', chips: '薯片', chocolate: '巧克力', rabbit: '大白兔奶糖', seaweed: '海苔', pudding: '布丁', strawberry_crepe: '草莓千层' });
 const SNACK_FEELS = Object.freeze({ seaweed: '脆脆的', pudding: '凉的' });
+const SNACK_MAX_FALLBACK = Object.freeze({ fish: 6, chips: 6, chocolate: 6, rabbit: 6, seaweed: 6, pudding: 6, strawberry_crepe: 3 });
 let pickedDrink = 'cocoa';
 let pickedSnack = 'fish';
-let pickedOutfit = 'song_whale';
+function viewDeli(seat=false){
+  if(gardenController?.isOpen)gardenController.setOpen(false);
+  setMode('first','deli');
+  if(seat){
+    VIEW.fpPos.set(20.43,1.54,4.164);
+    VIEW.fpLook.set(21.74,1.055,5.108);
+    const d=VIEW.fpLook.clone().sub(VIEW.fpPos);
+    VIEW.fpYaw=Math.atan2(d.x,d.z);
+    VIEW.fpPitch=Math.asin(d.y/d.length());
+  }
+}
+const syncDeli=deliPanel({act,inside:()=>viewDeli(),seat:()=>viewDeli(true),focus:()=>{
+  if(gardenController?.isOpen)gardenController.setOpen(false);
+  setMode('overview');VIEW.follow=false;
+  // Keep the camera in front of the house eaves. Fit the shop with the lens, not by retreating through the roof.
+  VIEW.target.set(20.64,1.67,3.32);VIEW.az=-1.705;VIEW.elev=.343;
+  VIEW.radius=6.42;
+  camera.fov=Math.max(57,Math.min(96,2*Math.atan(1.01/camera.aspect)*180/Math.PI));
+  camera.updateProjectionMatrix();
+}});
+let pickedDessert = 'strawberry_cake';
+let pickedOutfit = 'fluff_whale';
+const DEFAULT_SHOP_ITEMS = boardDefaults;
+let lastShopCatalogSig = '';
+function focusBakery() {
+  if (gardenController?.isOpen) gardenController.setOpen(false);
+  setMode('overview');
+  VIEW.follow = false;
+  VIEW.target.set(17.59,1.52,-3.75);
+  VIEW.az=-1.358;
+  VIEW.elev=.465;
+  VIEW.radius=Math.max(13.85,18.6/camera.aspect);
+  const zone = $('bakeryZone');
+  if (zone) {
+    zone.open = true;
+    requestAnimationFrame(()=>zone.scrollIntoView({block:'nearest'}));
+  }
+}
+function syncBakeryUI(life = state?.life) {
+  const shop = life?.shop;
+  const items = Array.isArray(shop?.items) && shop.items.length ? shop.items : DEFAULT_SHOP_ITEMS;
+  const coins = Number.isFinite(Number(shop?.coins)) ? Number(shop.coins) : 0;
+  if ($('shopCoinsSummary')) $('shopCoinsSummary').textContent = String(coins);
+  if (!items.some((it) => it.id === pickedDessert)) pickedDessert = items[0].id;
+  const grid = $('shopChoiceGrid');
+  const sig = items.map((it) => `${it.id}:${it.label}:${it.price}:${it.desc}:${it.owned || 0}`).join('|');
+  if (grid && sig !== lastShopCatalogSig) {
+    lastShopCatalogSig = sig;
+    const atlasRows = Math.max(1, Math.ceil(atlasItems.length / 4));
+    grid.innerHTML = items.map((it) => {
+      const idx=atlasItems.findIndex(d=>d.id===it.id);
+      const yPct = atlasRows > 1 ? Math.floor(idx / 4) * 100 / (atlasRows - 1) : 0;
+      const art=idx<0?'':`<i aria-hidden="true" style="background-position:${(idx%4)*100/3}% ${yPct}%"></i>`;
+      const ownedTag=it.owned>0?` · 盒×${Number(it.owned)}`:'';
+      return `<button class="choice-pill" type="button" data-shop-pick="${escapeHtml(it.id)}" title="${escapeHtml(it.desc || '')}">${art}<span>${escapeHtml(it.short||it.label)}<em>${Number(it.price)} 金币${ownedTag}</em></span></button>`;
+    }).join('');
+    grid.querySelectorAll('[data-shop-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => { pickedDessert = btn.dataset.shopPick || items[0].id; syncBakeryUI(); });
+    });
+  }
+  grid?.querySelectorAll('[data-shop-pick]').forEach((b) => {
+    const it = items.find((x) => x.id === b.dataset.shopPick);
+    b.classList.toggle('active', b.dataset.shopPick === pickedDessert);
+    b.setAttribute('aria-pressed',String(b.dataset.shopPick===pickedDessert));
+    b.classList.toggle('empty', !!it && coins < it.price);
+  });
+  const sel = items.find((it) => it.id === pickedDessert) || items[0];
+  if ($('shopNote')) $('shopNote').textContent = sel.label+' · '+(sel.desc||sel.feel||'今日现做');
+  const canAfford = coins >= sel.price;
+  const diff = Math.max(0, sel.price - coins);
+  if ($('btnHerBuyDessert')) {
+    $('btnHerBuyDessert').textContent = canAfford ? `她去买 · ${sel.price} 金` : `她去买 · 差${diff}金`;
+    $('btnHerBuyDessert').title = canAfford ? `让${petName()}沿步道去海风甜品店用菜园金币买${sel.label}` : `她自己买需要 ${sel.price} 金币，还差 ${diff} 金币`;
+    $('btnHerBuyDessert').disabled = !canAfford;
+  }
+  if ($('btnOwnerBuyDessert')) {
+    $('btnOwnerBuyDessert').textContent = '我请她吃';
+    $('btnOwnerBuyDessert').title = `主人请${petName()}吃${sel.label}，不扣她的菜园金币`;
+    $('btnOwnerBuyDessert').disabled = false;
+  }
+  const eatBtn = $('btnEatDessert');
+  if (eatBtn) {
+    const owned = Number(sel.owned) || 0;
+    eatBtn.style.display = owned > 0 ? '' : 'none';
+    eatBtn.textContent = `吃盒里的${sel.short || sel.label} (${owned})`;
+  }
+  if ($('shopState')) {
+    const bagParts = items.filter((it) => (it.owned || 0) > 0).map((it) => `${it.label}×${it.owned}`);
+    const bagText = bagParts.length ? ` · 甜品盒：${bagParts.join('、')}` : '';
+    const tip = canAfford ? '她自己买扣菜园金币；你请她吃不扣金币' : `她自己买还差 ${diff} 金币（你请她吃不扣金币）`;
+    $('shopState').textContent = `菜园金币：${coins}${bagText} · ${tip}`;
+  }
+}
 function syncWardrobeUI(life = state?.life) {
   const rawId = life?.outfit || currentOutfit;
   const activeId = Object.hasOwn(OUTFIT_LABELS, rawId) ? rawId : 'default';
@@ -1796,10 +2088,12 @@ function syncDrinkAndSnackUI(life = state?.life) {
 
   const snackName = SNACK_LABELS[pickedSnack] || '小鱼干';
   const pantry = life?.pantry || {};
+  const limits = life?.pantryLimits || SNACK_MAX_FALLBACK;
   let total = 0;
   document.querySelectorAll('[data-snack-pick]').forEach((b) => {
     const k = b.dataset.snackPick;
-    const n = Number.isFinite(Number(pantry[k])) ? Number(pantry[k]) : 6;
+    const cap = Number.isFinite(Number(limits[k])) ? Number(limits[k]) : (SNACK_MAX_FALLBACK[k] ?? 6);
+    const n = Number.isFinite(Number(pantry[k])) ? Number(pantry[k]) : cap;
     total += n;
     b.classList.toggle('active', k === pickedSnack);
     b.classList.toggle('empty', n <= 0);
@@ -1811,8 +2105,10 @@ function syncDrinkAndSnackUI(life = state?.life) {
   if ($('snackState')) {
     const heldName = life?.snackDesc || (life?.snackLabel ? (SNACK_FEELS[life.snack] ? `${life.snackLabel}（${SNACK_FEELS[life.snack]}）` : life.snackLabel) : '');
     const held = heldName ? `正拿在手上吃：${heldName}` : '没在吃零食';
-    const slots = Object.keys(SNACK_LABELS).length;
-    $('snackState').textContent = `${held} · 柜里余 ${total}/${(life?.pantryMax || 6) * slots} 份`;
+    const maxTotal = Number.isFinite(Number(life?.pantryCapacity))
+      ? Number(life.pantryCapacity)
+      : Object.keys(SNACK_LABELS).reduce((sum, k) => sum + (Number.isFinite(Number(limits[k])) ? Number(limits[k]) : (SNACK_MAX_FALLBACK[k] ?? 6)), 0);
+    $('snackState').textContent = `${held} · 柜里余 ${total}/${maxTotal} 份`;
   }
 }
 document.querySelectorAll('.her-panel details.house-tea').forEach((det) => {
@@ -1846,13 +2142,162 @@ document.querySelectorAll('[data-act]').forEach((btn) => {
     if (a === 'her_window_drink') { act(pickedDrink === 'cocoa' ? 'cocoa_window' : 'tea_window'); return; }
     if (a === 'give_snack_pick') { act('give_snack', { snack: pickedSnack }); return; }
     if (a === 'take_snack_pick') { act('snack_eat', { snack: pickedSnack }); return; }
+    if (a === 'her_buy_dessert') { act('buy_dessert', { dessert: pickedDessert }); return; }
+    if (a === 'owner_buy_dessert_pick') { act('owner_buy_dessert', { dessert: pickedDessert }); return; }
+    if (a === 'eat_dessert_pick') { act('eat_dessert', { dessert: pickedDessert }); return; }
     if (a === 'change_outfit_pick') { act('change_outfit', { outfit: pickedOutfit }); return; }
     if (a === 'switch_outfit_pick') { act('switch_outfit', { outfit: pickedOutfit }); return; }
     act(a);
   });
 });
+const TREE_MODE_LABELS = Object.freeze({ twinkle: '星光闪烁', steady: '暖光常亮', off: '已关灯' });
+let pickedMelody = 'silent_night';
+let lastServerMelody = null;
+
+function focusChristmasGift(giftKey, { instant = false, openPanel = true } = {}) {
+  const preset = world.christmasGifts?.cameraPresets?.[giftKey];
+  if (!preset) return false;
+  if (gardenController?.isOpen) gardenController.setOpen(false);
+  setMode('overview');
+  VIEW.follow = false;
+  giftFocusKey = giftKey;
+  world.setLabelsVisible(false);
+  if (Array.isArray(preset.target)) VIEW.target.set(preset.target[0], preset.target[1], preset.target[2]);
+  if (Number.isFinite(preset.az)) VIEW.az = preset.az;
+  if (Number.isFinite(preset.elev)) VIEW.elev = preset.elev;
+  if (Number.isFinite(preset.radius)) VIEW.radius = preset.radius;
+  camera.fov = Number.isFinite(preset.fov) ? preset.fov : 40;
+  camera.updateProjectionMatrix();
+  if (instant) {
+    updateCamera(0.06);
+    camPos.copy(desiredPos);
+    camLook.copy(desiredLook);
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+  }
+  const zone = $('christmasZone');
+  if (openPanel && zone && !SHOT) {
+    zone.open = true;
+    requestAnimationFrame(() => zone.scrollIntoView({ block: 'nearest' }));
+  }
+  return true;
+}
+function focusChristmasTree(opts) { return focusChristmasGift('christmas_tree', opts); }
+function focusSnowGlobe(opts) { return focusChristmasGift('snow_globe', opts); }
+
+function triggerTreeLight(mode) {
+  if (SHOT || needsUnlock(setRoomChatOpen)) return;
+  const next = mode === 'steady' || mode === 'off' ? mode : 'twinkle';
+  if (soundOn) {
+    unlockAudio();
+    christmasAudio.playTreeChime(next);
+  }
+  act('tree_light', { target: next, mode: next });
+}
+
+function triggerSnowGlobePlay(melodyId = pickedMelody) {
+  if (SHOT || needsUnlock(setRoomChatOpen)) return;
+  const m = melodyId && MELODIES[melodyId] ? melodyId : 'silent_night';
+  pickedMelody = m;
+  syncChristmasUI();
+  if (soundOn) {
+    unlockAudio();
+    christmasAudio.playWindUp();
+    christmasAudio.playSnowShake();
+    christmasAudio.play(m);
+  }
+  act('snow_globe', { target: m, melody: m });
+}
+
+function triggerSnowGlobeStop() {
+  if (SHOT || needsUnlock(setRoomChatOpen)) return;
+  christmasAudio.stop();
+  syncChristmasUI();
+  act('snow_globe', { target: 'stop' });
+}
+
+function syncChristmasUI(life = state?.life) {
+  const treeMode = life?.christmasTree === 'steady' || life?.christmasTree === 'off' ? life.christmasTree : 'twinkle';
+  const treeLabel = life?.christmasTreeLabel || TREE_MODE_LABELS[treeMode] || '星光闪烁';
+  const treeBadge = $('xmasTreeBadge');
+  if (treeBadge) {
+    treeBadge.textContent = treeLabel;
+    treeBadge.classList.toggle('off', treeMode === 'off');
+  }
+  document.querySelectorAll('[data-tree-mode]').forEach((b) => {
+    const active = b.dataset.treeMode === treeMode;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+
+  const sg = life?.snowGlobe && typeof life.snowGlobe === 'object' ? life.snowGlobe : {};
+  const serverMelody = sg.melody && MELODIES[sg.melody] ? sg.melody : null;
+  if (serverMelody && serverMelody !== lastServerMelody) {
+    lastServerMelody = serverMelody;
+    pickedMelody = serverMelody;
+  }
+  const activeMelody = serverMelody || pickedMelody;
+  const activeLabel = sg.melodyLabel || MELODIES[activeMelody]?.label || '平安夜';
+  const pickedLabel = MELODIES[pickedMelody]?.label || activeLabel;
+  const sgPlaying = Boolean(sg.playing);
+  const sgSnowing = Boolean(sg.snowing) || (Number(sg.snowUntil) > Date.now());
+
+  const globeBadge = $('xmasGlobeBadge');
+  if (globeBadge) {
+    if (sgPlaying) {
+      globeBadge.textContent = `演奏 · ${activeLabel}`;
+      globeBadge.classList.add('playing');
+      globeBadge.classList.remove('off');
+    } else if (sgSnowing) {
+      globeBadge.textContent = '飘雪中';
+      globeBadge.classList.remove('playing', 'off');
+    } else {
+      globeBadge.textContent = '安静摆着';
+      globeBadge.classList.remove('playing');
+      globeBadge.classList.add('off');
+    }
+  }
+  document.querySelectorAll('[data-globe-melody]').forEach((b) => {
+    const active = b.dataset.globeMelody === pickedMelody;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+  const stopBtn = $('btnGlobeStop');
+  if (stopBtn) stopBtn.disabled = !sgPlaying && !christmasAudio.isPlaying();
+  const note = $('christmasNote');
+  if (note) {
+    note.textContent = sgPlaying
+      ? `八音盒正飘雪演奏《${activeLabel}》 · 爹送的 2026 圣诞礼物`
+      : `当前曲目《${pickedLabel}》 · 爹送的 2026 圣诞礼物`;
+  }
+}
+
+document.querySelectorAll('[data-tree-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => triggerTreeLight(btn.dataset.treeMode));
+});
+document.querySelectorAll('[data-globe-melody]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const m = btn.dataset.globeMelody;
+    if (!m || !MELODIES[m]) return;
+    pickedMelody = m;
+    syncChristmasUI();
+    if (state?.life?.snowGlobe?.playing || christmasAudio.isPlaying()) {
+      triggerSnowGlobePlay(m);
+    }
+  });
+});
+$('btnFocusTree')?.addEventListener('click', () => focusChristmasTree());
+$('btnFocusGlobe')?.addEventListener('click', () => focusSnowGlobe());
+$('btnGlobePlay')?.addEventListener('click', () => triggerSnowGlobePlay(pickedMelody));
+$('btnGlobeStop')?.addEventListener('click', () => triggerSnowGlobeStop());
+
 syncDrinkAndSnackUI();
+syncBakeryUI();
 syncWardrobeUI();
+syncChristmasUI();
+$('btnFocusBakery')?.addEventListener('click', focusBakery);
+$('btnInsideBakery')?.addEventListener('click',()=>setMode('first','bakery'));
+$('bakeryChip')?.addEventListener('click', focusBakery);
 document.querySelectorAll('[data-pet-clip]').forEach((button) => {
   button.addEventListener('click', () => act('clip',{clip:button.dataset.petClip}));
 });
@@ -1870,6 +2315,11 @@ document.querySelectorAll('#cams button[data-cam]').forEach((b) => {
     if (b.dataset.cam === 'overview' && VIEW.follow) resetView();
     else setMode(b.dataset.cam);
   });
+});
+$('resetViewBtn')?.addEventListener('click', () => {
+  if (SHOT) return;
+  playClick();
+  resetView({ announce: true });
 });
 $('clickMoveChip')?.addEventListener('click', () => {
   clickMoveOn = !clickMoveOn;
@@ -2042,6 +2492,7 @@ $('soundChip')?.addEventListener('click', () => {
   if (soundOn) {
     unlockAudio();
     playClick();
+    if (state?.life?.snowGlobe) christmasAudio.syncState(state.life.snowGlobe);
   }
 });
 
@@ -2107,6 +2558,29 @@ async function readRoomState() {
   return data;
 }
 
+let watching=false, watchAbort=null;
+async function watchRoom(){
+  if(watching)return;
+  watching=true;
+  try{
+    while(state?.unlocked && state.watch && !document.hidden){
+      const after=state.revision;
+      const ctrl=watchAbort=new AbortController();
+      const timer=setTimeout(()=>ctrl.abort(),20000);
+      try{
+        const res=await fetch(api('/api/home/changes?after='+after),{cache:'no-store',signal:ctrl.signal});
+        if(!res.ok)break;
+        const next=await res.json();
+        if(!Number.isInteger(next.revision))break;
+        if(next.revision!==state?.revision){
+          await poll();
+          if(state?.revision===after)await new Promise(r=>setTimeout(r,160));
+        }
+      }catch{break;}finally{clearTimeout(timer);watchAbort=null;}
+    }
+  }finally{watching=false;}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)watchAbort?.abort();});
 async function poll() {
   if (requestInFlight) return;
   requestInFlight = true;
@@ -2156,8 +2630,13 @@ function frame(now) {
     her={...her,pos,facing,elev:floorLevel(...pos),pose:'stand',walking:her.walking&&!dragging&&!placeHold};
   }
   if (her) lastDisplayPos=her.pos;
-  updateCamera(dt,her);
-  world.yue.frame(now,VIEW.mode,camera.position,her);
+  const epoch=sceneTime(now);
+  updateCamera(dt,her,epoch);
+  if(her?.gaze){
+    const e=eyeFrame(her,state.life,epoch);
+    her={...her,facing:e.body,neck:e.neck,headPitch:e.pitch};
+  }
+  world.yue.frame(epoch,VIEW.mode,camera.position,her);
   if (her) {
     const displayPos=her.pos, displayElev=her.elev||0, walkingNow=her.walking;
     const backNow = isBackView(her);
@@ -2177,7 +2656,7 @@ function frame(now) {
       }
     }
     lastBackView = backNow;
-    world.updateCutaway(camera.position, new THREE.Vector3(displayPos[0], 1, displayPos[1]), VIEW.mode !== 'first' && VIEW.mode !== 'eyes');
+    world.updateCutaway(camera.position, giftFocusKey ? VIEW.target : new THREE.Vector3(displayPos[0], 1, displayPos[1]), VIEW.mode !== 'first' && VIEW.mode !== 'eyes');
     const facing = (her.facing || 0) * Math.PI / 180;
     gardenController?.updateCharacter(dragging || placeHold || VIEW.mode === 'eyes' ? { ...her, gardenWork: null } : her, { x: displayPos[0], y: displayElev, z: displayPos[1] }, facing);
     // run_hurry / side_idle 原片是“朝左”：侧面跑或自由视角侧身站立时按屏幕横向朝向决定是否镜像；
@@ -2194,17 +2673,18 @@ function frame(now) {
       view: viewZone, kind: her.kind, asleep: her.asleep, clip: actor.current,
       hour: state?.hour ?? 14, lampOn: state?.env?.lamp !== false, sunPos: world.sun?.position || null
     });
+    seatSprite(her);
     const pose = {
       pos: displayPos, elev: displayElev, pose: her.pose, kind: her.kind, walking: walkingNow,
       facing: her.facing, asleep: her.asleep, activity: her.activity, runStyle: her.runStyle
     };
     if (modelReady && model3d) {
       model3d.setPose(pose);
-      model3d.update(dt, camera, { mode: VIEW.mode, lookAtCamera: !walkingNow && !her.gardenWork && her.spot === "free" });
+      model3d.update(dt, camera, { mode: VIEW.mode, neck: her.neck, headPitch:her.headPitch, lookAtCamera: !her.gaze && !walkingNow && !her.gardenWork && her.spot === "free" });
     }
     if (chibiReady && chibi && !modelReady) {
       chibi.setPose(pose);
-      chibi.update(dt, camera, { mode: VIEW.mode, lookAtCamera: !walkingNow && !her.gardenWork && her.spot === "free" });
+      chibi.update(dt, camera, { mode: VIEW.mode, neck: her.neck, headPitch:her.headPitch, lookAtCamera: !her.gaze && !walkingNow && !her.gardenWork && her.spot === "free" });
     }
     applyCharVisibility();
   }
@@ -2309,6 +2789,31 @@ if (!SHOT) {
 
 // ── 启动 ──────────────────────────────────────────────────────────────────
 // 调试入口：无头截图/现场排查时可从控制台读取，不暴露用户数据。
+window.__christmasDebug = {
+  focusTree: (instant = false, openPanel = true) => focusChristmasTree({ instant, openPanel }),
+  focusGlobe: (instant = false, openPanel = true) => focusSnowGlobe({ instant, openPanel }),
+  resetView: () => resetView(),
+  setMode: (mode, room) => setMode(mode, room),
+  openPanel: (open = true) => { const z = $('christmasZone'); if (z) z.open = Boolean(open); },
+  getState: () => ({
+    christmasTree: state?.life?.christmasTree || null,
+    christmasTreeLabel: state?.life?.christmasTreeLabel || null,
+    snowGlobe: state?.life?.snowGlobe || null,
+    pickedMelody,
+    audioPlaying: christmasAudio.isPlaying(),
+    audioMelody: christmasAudio.currentMelody(),
+    soundOn,
+    giftFocusKey,
+    anchors: world.christmasGifts?.anchors || null,
+    cameraPresets: world.christmasGifts?.cameraPresets || null
+  }),
+  hotspots: () => (world.hotspots || []).filter((h) => h?.userData?.hotspot?.gift).map((h) => ({
+    name: h.name,
+    pos: h.position.toArray().map((v) => +v.toFixed(3)),
+    hotspot: h.userData.hotspot
+  }))
+};
+
 window.__homeDebug = () => ({
   charMode, modelReady, chibiReady,
   outfit: currentOutfit,
@@ -2357,6 +2862,12 @@ window.__homeDebug = () => ({
   camLook: camLook.toArray().map((v) => +v.toFixed(2)),
   cameraQuat: camera.quaternion.toArray().map((v) => +v.toFixed(2)),
   view: VIEW.mode,
+  viewAz: +VIEW.az.toFixed(3),
+  viewElev: +VIEW.elev.toFixed(3),
+  viewRadius: +VIEW.radius.toFixed(2),
+  viewFov: +camera.fov.toFixed(2),
+  viewFollow: !!VIEW.follow,
+  labelsVisible: !!world.labels?.visible,
   shotView: SHOT_VIEW,
   shotLook: SHOT_LOOK,
   follow: VIEW.follow, radius: +VIEW.radius.toFixed(2), az: +VIEW.az.toFixed(2), elev: +VIEW.elev.toFixed(2),
@@ -2383,7 +2894,7 @@ async function boot() {
     // A QQ room photograph can now be taken while she is outdoors. Build the
     // same garden without mounting controls, polling, or triggering any actions.
     let gardenShot = null;
-    if (SHOT_VIEW === 'overview' || state?.her?.room === 'garden' || state?.her?.room === 'yard' || INITIAL_ROOM === 'garden') {
+    {
       gardenShot = createGardenWorld(world, renderer, { quality: tier });
       const timeout = new AbortController();
       const timer = setTimeout(() => timeout.abort(), 3500);
@@ -2421,52 +2932,15 @@ async function boot() {
     applyRoofPref(false);
     if (pov) {
       VIEW.mode = 'eyes';
-      // 第一视角用更宽的视场，避免只拍到眼前一件家具。
-      camera.fov = 55;
-      camera.updateProjectionMatrix();
       world.setCeilingVisible(true);
       world.setLabelsVisible(false);
+      applyRoofPref(false);
       actor.setVisible(false);
       model3d?.setVisible(false);
       chibi?.setVisible(false);
-      if (her) {
-        const facing = (Number(her.facing) || 0) * Math.PI / 180;
-        const eye = (her.asleep ? 0.86 : 1.22) + (her.elev || 0);
-        camPos.set(
-          her.pos[0] + Math.sin(facing) * 0.08,
-          eye,
-          her.pos[1] - Math.cos(facing) * 0.08
-        );
-        camLook.set(
-          camPos.x + Math.sin(facing) * 4,
-          eye - (her.room === 'observatory' ? -.20 : her.room === 'balcony' && her.spot === 'chair' ? 1.05 : 0.35),
-          camPos.z - Math.cos(facing) * 4
-        );
-        if (SHOT_LOOK === 'room' || SHOT_LOOK === 'center') {
-          const roomDef = (state?.layout?.rooms || []).find((r) => r.id === her.room);
-          if (roomDef?.bounds) {
-            const [x0, z0, x1, z1] = roomDef.bounds;
-            let tx = (x0 + x1) / 2;
-            let tz = (z0 + z1) / 2;
-            // 站在房间中央时，看中心会贴着茶几/墙；改看离她最远的角落，才能看到整间房。
-            if (Math.hypot(tx - her.pos[0], tz - her.pos[1]) < 2.2) {
-              const corners = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]];
-              let best = -1;
-              for (const [cx, cz] of corners) {
-                const d = Math.hypot(cx - her.pos[0], cz - her.pos[1]);
-                if (d > best) { best = d; tx = cx; tz = cz; }
-              }
-            }
-            camLook.set(tx, Math.max(floorLevel(...her.pos)+.85,eye-.18), tz);
-          }
-        }
-        world.updateCutaway(camPos, camLook, true);
-      } else {
-        camPos.set(6.3, 1.5, 5.0);
-        camLook.set(6.3, 1.2, 2.0);
-      }
-      camera.position.copy(camPos);
-      camera.lookAt(camLook);
+      if(!her)throw Error('没有此刻的位置');
+      eyesCamera(her,state.now);
+      world.updateCutaway(camera.position,camLook,false);
     } else {
       VIEW.mode = 'overview';
       const roomId = her?.room || 'living';
@@ -2482,7 +2956,7 @@ async function boot() {
       } else {
         VIEW.target.set(focus[0], 0.75, focus[1]);
       }
-      if(params.get('shotView')==='overview' && !params.has('focus')){VIEW.target.set(6.5,.45,2.5);az=.60;elev=.89;r=20;}
+      if(params.get('shotView')==='overview' && !params.has('focus') && !['deli','deli_path'].includes(roomId)){VIEW.target.set(6.5,.45,2.5);az=.60;elev=.89;r=20;}
       const horiz = Math.cos(elev) * r;
       camPos.set(VIEW.target.x + Math.sin(az) * horiz, VIEW.target.y + Math.sin(elev) * r, VIEW.target.z + Math.cos(az) * horiz);
       camLook.copy(VIEW.target);
@@ -2495,6 +2969,7 @@ async function boot() {
           pos: her.pos, elev: her.elev || 0, walking: false, flip: false, view: 'front', kind: her.kind, asleep: her.asleep,
           hour: state?.hour ?? 14, lampOn: state?.env?.lamp !== false, sunPos: world.sun?.position || null
         });
+        seatSprite(her);
         if (charMode === '3d' && modelReady && model3d) {
           await model3d.setOutfit?.(currentOutfit);
           model3d.setPose({ pos: her.pos, elev: her.elev, pose: her.pose, kind: her.kind, walking: false, facing: her.facing, asleep: her.asleep, activity: her.activity });
@@ -2510,7 +2985,8 @@ async function boot() {
         world.updateCutaway(camera.position, new THREE.Vector3(her.pos[0], 1, her.pos[1]), true);
       }
     }
-    world.yue.frame(state?.now||0,pov?'eyes':'overview',camera.position);
+    const body=her?.gaze?{...her,facing:eyeFrame(her,state.life,state.now).body}:her;
+    world.yue.frame(state?.now||0,pov?'eyes':'overview',camera.position,body);
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
     setTimeout(() => {

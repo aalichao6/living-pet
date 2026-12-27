@@ -1,4 +1,5 @@
-import {NODES,EDGES,safePoint,neighbors,straight} from '../public/walkways.js';
+import {outdoorRooms,outsideSpots} from '../public/grounds.js';
+import {NODES,EDGES,safePoint,neighbors,straight,transitPoint} from '../public/walkways.js';
 import {anchors} from '../public/home-layout.js';
 import {lowerRooms,lowerSpots,floorLevel} from '../public/lower-layout.js';
 // living-pet Room —— 服务端「事实层 + 行为层」。
@@ -29,7 +30,7 @@ export const HOME_ACTIONS = Object.freeze([
 export const HOME_LAYOUT = Object.freeze({
   size: { w: 13.2, d: 9.0, h: 2.8, wall: 0.16 },
   rooms: [
-    ...lowerRooms,
+    ...lowerRooms,...outdoorRooms,
     { id: 'kitchen', name: '厨房', bounds: [0, 0, 4.2, 3.6] },
     { id: 'dining', name: '餐厅', bounds: [0, 3.6, 4.2, 7.6] },
     { id: 'living', name: '客厅', bounds: [4.2, 0, 8.4, 7.6] },
@@ -40,11 +41,15 @@ export const HOME_LAYOUT = Object.freeze({
     { id: 'balcony', name: '阳台', bounds: [0, 7.6, 8.2, 9.0] },
     { id: 'foyer', name: '玄关', bounds: [0, 5.2, 1.4, 7.2] },
     { id: 'garden', name: '菜园', bounds: [-1.05, -7.55, 13.15, -0.25] },
-    { id: 'yard', name: '屋外小径', bounds: [-1.05, -0.25, 0, 7] }
+    { id: 'yard', name: '屋外小径', bounds: [-1.05, -0.25, 0, 7] },
+    { id: 'bakery_path', name: '甜品店步道', bounds: [12.95, -4.5, 18.2, -1.0] },
+    { id:'deli', name:'暖潮熟食店', bounds:[19.6,.78,23.8,6.18] },
+    { id:'deli_path', name:'暖潮小径', bounds:[15.35,-1.0,19.6,2.5] },
+    { id: 'bakery', name: '海风甜品店', bounds: [18.2, -6.0, 22.0, -0.8] }
   ],
   // spot：pos 是脚底落点；pose 决定立绘高度/动作；facing 是朝向（度，0=北，90=东）。
   spots: {
-    ...lowerSpots,
+    ...lowerSpots,...outsideSpots,
     kitchen: {
       fridge: { pos: [1.5, 2.7], pose: 'stand', facing: -90, label: '冰箱前', access: 'k_fridge' },
       sink: { pos: [1.3, 1.45], pose: 'stand', facing: 0, label: '水槽前', access: 'k_sink' },
@@ -90,6 +95,21 @@ export const HOME_LAYOUT = Object.freeze({
       ...Object.fromEntries(Array.from({length: 8}, (_, i) => [`plot${i}`, {pos: [[2,4.7,7.4,10.1][i % 4], i < 4 ? -.9 : -3.6], pose: 'stand', facing: 0, label: `第 ${i + 1} 畦旁`, access: `g_plot${i}`}]))
     },
     yard: { path: { pos: [-.65, 3], pose: 'stand', facing: 0, label: '屋外小径', access: 'yard_mid' } },
+    deli_path: {front:{...anchors['deli_path/front'],label:'暖潮熟食店门口',access:'deli_path_12'}},
+    deli: {
+      counter:{...anchors['deli/counter'],label:'熟食店点餐台',access:'deli_counter'},
+      showcase:{...anchors['deli/showcase'],label:'暖柜前',access:'deli_showcase'},
+      window:{...anchors['deli/window'],label:'熟食店临海窗座',access:'deli_seat'}
+    },
+    bakery_path: {
+      walk: { ...anchors['bakery_path/walk'], label: '甜品店步道上', access: 'shop_path_1' },
+      front: { ...anchors['bakery_path/front'], label: '甜品店门口', access: 'bakery_door' }
+    },
+    bakery: {
+      counter: { ...anchors['bakery/counter'], label: '甜品店柜台前', access: 'bakery_counter' },
+      showcase: { ...anchors['bakery/showcase'], label: '甜品橱窗前', access: 'bakery_showcase' },
+      window: { ...anchors['bakery/window'], label: '甜品店窗边', access: 'bakery_table' }
+    },
     foyer: {
       door: { pos: [0.95, 6.25], pose: 'stand', facing: -90, label: '门口', access: 'foyer' },
       shoe: { pos: [0.85, 5.4], pose: 'stand', facing: -90, label: '鞋柜旁', access: 'shoe' }
@@ -408,7 +428,7 @@ export function normalizeHomeState(raw, now = Date.now()) {
   };
   out.asleep = raw.asleep === true;
   // 已经落地的自由点必须保留，否则拖拽放下后一读档就又吸回菜畦。
-  out.freePos = normalizeFreePoint(raw.freePos);
+  out.freePos = Array.isArray(raw.freePos) && transitPoint(raw.freePos) ? raw.freePos.slice() : normalizeFreePoint(raw.freePos);
   if (out.spot === 'free' && out.freePos) {
     const r = roomAtPoint(out.freePos);
     if (r) out.room = r.id;
@@ -433,7 +453,7 @@ export function normalizeHomeState(raw, now = Date.now()) {
     : null;
   out.pose = ['stand', 'sit', 'lie'].includes(raw.pose) ? raw.pose : sp.pose;
   out.elev = Number(raw.elev) || sp.elev || 0;
-  out.facing = Number(raw.facing) || sp.facing || 0;
+  out.facing = Number.isFinite(raw.facing) ? raw.facing : sp.facing || 0;
   out.kind = sanitizeText(raw.kind, 24) || 'idle';
   out.activity = sanitizeText(raw.activity, 80) || '在发呆';
   out.walking = raw.walking === true;
@@ -732,7 +752,11 @@ export const FURNITURE_USES=Object.freeze({
   "observatory/window": "在全景窗前看海",
   "observatory/bench": "在海底长椅休息",
   "corridor/gallery": "欣赏画廊",
-  "foyer/shoe": "整理鞋柜"
+  "foyer/shoe": "整理鞋柜",
+  "deli/showcase": "到暖柜前看看今天的熟食",
+  "deli/window": "在熟食店窗边看海",
+  "bakery/showcase": "看看甜品店橱窗里的现做甜品",
+  "bakery/window": "在海风甜品店窗边坐会儿"
 });
 const useTrips={
   'kitchen/fridge':TRIPS.eat, 'kitchen/sink':TRIPS.drink, 'kitchen/dining':TRIPS.dinner,
@@ -747,7 +771,11 @@ const quietUses={
   'observatory/bench':[36,'在海底观景厅的长椅上歇脚','在海底观景厅长椅上歇了一会儿'],
   'corridor/gallery':[20,'沿着画廊墙欣赏挂画','在画廊墙前看了一会儿'],
   'balcony/plant':[16,'在花盆边看看叶子','看了看阳台的盆栽'],
-  'foyer/shoe':[18,'在鞋柜边整理鞋子','把鞋柜里的鞋摆整齐了']
+  'foyer/shoe':[18,'在鞋柜边整理鞋子','把鞋柜里的鞋摆整齐了'],
+  'deli/showcase':[14,'在暖柜前看刚出锅的饭菜','在熟食店看了一会儿菜品'],
+  'deli/window':[22,'坐在暖潮熟食店窗边看海','在熟食店窗边坐了一会儿'],
+  'bakery/showcase':[18,'凑在甜品店橱窗前看现做蛋糕和蛋挞','在甜品店橱窗前看了一会儿'],
+  'bakery/window':[22,'在海风甜品店窗边歇脚看海','在海风甜品店窗边坐了一会儿']
 };
 export function directedTrip(name, now) {
   if(name==='toilet'||name==='bathroom/toilet')return {...TRIPS.toilet(now),actText:'正在用洗手间'};
@@ -1364,6 +1392,8 @@ export function homeView(state, now = Date.now(), env = {}) {
   const words = needsWords(s.needs);
   const events = recentEvents(s, now, EVENT_TTL);
   const walking = s.walking === true && !!s.route;
+  const place=walking?roomAtPoint(pos):null;
+  const at=place?.id||s.room;
   const emotion = env.emotion && typeof env.emotion === 'object' ? {
     mood: Number(env.emotion.mood) || 0,
     label: sanitizeText(env.emotion.label, 20),
@@ -1386,10 +1416,11 @@ export function homeView(state, now = Date.now(), env = {}) {
       spots: HOME_LAYOUT.spots
     },
     her: {
-      room: s.room,
-      roomName: ROOM_NAMES[s.room] || s.room,
-      spot: s.spot,
-      spotLabel: spot?.label || (s.spot === 'free' ? '你指的地方' : ''),
+      room: at,
+      roomName: ROOM_NAMES[at] || at,
+      destination: walking?{room:s.room,spot:s.spot,pos:s.route.points.at(-1),label:spot?.label||s.route.target.label||ROOM_NAMES[s.room]}:null,
+      spot: walking?'en_route':s.spot,
+      spotLabel: walking?'途中':spot?.label || (s.spot === 'free' ? '自由落脚点' : ''),
       activity: s.activity,
       kind: s.kind,
       pose: s.pose,
@@ -1400,6 +1431,7 @@ export function homeView(state, now = Date.now(), env = {}) {
       runStyle,
       speed: s.route?.speed || 0,
       route: s.route ? s.route.points : [],
+      routeStart: s.route?.departAt ?? null,
       etaMs: s.route ? Math.max(0, s.route.arriveAt - now) : 0,
       asleep,
       sleepPending: s.sleepPending === true && !asleep,

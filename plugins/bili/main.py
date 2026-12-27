@@ -477,7 +477,7 @@ class Main(star.Star):
                      'access_blocked': record.get('access_blocked'),
                      'stage': record.get('stage'), 'failure': record.get('failure'),
                      'failure_stage': record.get('failure_stage') or ('model_action_decode' if record.get('failure') == 'JSONDecodeError' else None),
-                     'share': record['share_status'], 'memory': record['memory_status'],
+                     'share': record['share_status'], 'memory': record['memory_status'], 'memory_choice':record.get('memory_choice','unknown'),
                      'next_at': self.store.state.get('next_at'), 'last_round_with_reads': self.last_read_summary,
                      'last_qq_round': self.last_qq_round, 'last_autonomous_round': self.last_autonomous_round,
                      'last_autonomous_playback': self.last_autonomous_playback,
@@ -509,7 +509,7 @@ class Main(star.Star):
                 '先回话，再自行决定继续、改期或停止。想核对以前读过的内容用bili_recall。'
                 '这轮未播放时，以“last_playback”和“last_confirmed_playback”核对最近实播与历史。'
                 '不要把上次暂停时的进度说成续播后的结果。简介、字幕和预览图仍按来源说。'
-                'B站公开访问失败就如实停下。B站轮次记忆由该功能统一提交，不要重复remember保存同一轮。')).mark_as_temp())
+                'B站公开访问失败就如实停下。是否记住由你选，选中或分享不会自动记忆。bili_recall 查单条写入回执，别重复记同一条。')).mark_as_temp())
 
     @llm_tool(name='bili_explore')
     async def explore(self, event: AstrMessageEvent, action: str = 'start', topic: str = '',
@@ -673,7 +673,7 @@ class Main(star.Star):
 
     @llm_tool(name='bili_recall')
     async def recall(self, event: AstrMessageEvent, day: str = '', query: str = '', limit: int = 3) -> str:
-        """查已选和未选的有效B站阅读材料，结果注明来源。要回答昨天或上次读过什么就用它；标题和候选不算读到。
+        """查已选和未选的有效B站阅读材料，注明来源。memory_status 是单条回执，written 才是本条已写长期记忆。要回答昨天或上次读过什么就用它；标题和候选不算读到。
 
         Args:
             day(string): YYYY-MM-DD，或昨天/今天，留空取最近记录
@@ -694,7 +694,7 @@ class Main(star.Star):
     # ------------------------------------------------------------------
     def _write_blocked_reason(self):
         if not self.client.can_comment():
-            return '写权限还没拿到，这事现在做不了。'
+            return '写权限或发件账号没有核对上，未发送。'
         if not 8 <= now().hour < 23:
             return '这个点不打扰（只在 8:00–23:00 动手）。'
         return ''
@@ -1103,7 +1103,7 @@ class Main(star.Star):
 
     @llm_tool(name='bili_comment')
     async def comment_now(self, event: AstrMessageEvent, bvid: str = '', text: str = '') -> str:
-        """在B站给某条视频发一条评论（用主人的号）。主人让你评、或你自己真想说话时才用。
+        """在B站给某条视频发一条评论（用角色绑定的 B 站账号，按平台返回的评论编号确认）。主人让你评、或你自己真想说话时才用。
 
         不确定以前是否评过时，可先用 bili_comments(bvid) 看评论区和自己的历史记录。
         不用先把整条读完、也不用先看画面——但没看过的内容别替它下判断；拿不准就先 bili_look 看一眼。
@@ -1112,7 +1112,7 @@ class Main(star.Star):
             bvid(string): 视频BV号，例如BV1Pp4F6kEjg
             text(string): 6到120字，自己说的话，不放链接、不@人、不带联系方式
         """
-        if not allowed(event):
+        if not (real_owner_qq(event) or owner_action(event, ("bili_comment",))):
             return '这一步只在跟爹的私聊里做。'
         blocked = self._write_blocked_reason()
         if blocked:
@@ -1152,21 +1152,23 @@ class Main(star.Star):
             short.emit('interaction', {'id': f'chat-{int(time.time())}'}, None, 'comment',
                        doc['bvid'], status, rpid, now())
         if status == 'ok':
-            return f'发出去了：在 {doc["bvid"]} 下面留了「{clean}」。（评论编号 {rpid if rpid.isdigit() else "未知"}）'
+            return f'发出去了：在 {doc["bvid"]} 下面留了「{clean}」。（评论编号 {rpid}）'
+        if status == 'rejected' and answer.get('reason')=='platform_blocked':
+            return 'B站暂时限制了这次互动，没有成功。本轮先停，稍后再看。'
         if status == 'credential_missing':
-            return '写权限不在了，没发。'
+            return '未确认写权限或发件账号已经变化，没发。'
         return 'B站拒绝了这条评论。' if status == 'rejected' else '这条评论的发送结果待确认。'
 
     @llm_tool(name='bili_reply')
     async def reply_now(self, event: AstrMessageEvent, bvid: str = '', comment_id: str = '', text: str = '') -> str:
-        """在B站回复某一条评论（用主人的号）。不确定是否回过或对方有没有追评时，先用 bili_comments(bvid) 看清再决定。
+        """在B站回复某一条评论（用角色绑定的 B 站账号，按平台返回的评论编号确认）。不确定是否回过或对方有没有追评时，先用 bili_comments(bvid) 看清再决定。
 
         Args:
             bvid(string): 视频BV号
             comment_id(string): 那条评论的数字编号（rpid）
             text(string): 6到120字，自己说的话
         """
-        if not allowed(event):
+        if not (real_owner_qq(event) or owner_action(event, ("bili_reply",))):
             return '这一步只在跟爹的私聊里做。'
         blocked = self._write_blocked_reason()
         if blocked:
@@ -1211,9 +1213,11 @@ class Main(star.Star):
             short.emit('interaction', {'id': f'chat-{int(time.time())}'}, None, 'reply',
                        doc['bvid'], status, rpid, now())
         if status == 'ok':
-            return f'回好了：「{clean}」'
+            return f'回好了：「{clean}」（评论编号 {rpid}）'
+        if status == 'rejected' and answer.get('reason')=='platform_blocked':
+            return 'B站暂时限制了这次互动，没有成功。本轮先停，稍后再看。'
         if status == 'credential_missing':
-            return '写权限不在了，没发。'
+            return '未确认写权限或发件账号已经变化，没发。'
         return 'B站拒绝了这条回复。' if status == 'rejected' else '这条回复的发送结果待确认。'
 
     @llm_tool(name='bili_look')
@@ -1905,7 +1909,12 @@ class Main(star.Star):
         else:
             repair = prompt + '\n上次只返回空白；请重新决定一个动作，仍可选择{"action":"stop"}。'
         corrected = await self._model_request(record, provider, persona, repair, generation, 'format_repair')
-        return self._decode_result(record, corrected, 'action')
+        decision=self._decode_result(record, corrected, 'action')
+        # Reformatting an invalid nonempty response cannot grant permission to save.
+        if text.strip() and decision.get('action')=='finish':
+            decision.pop('memory_bvid',None)
+            decision.pop('memory_bvids',None)
+        return decision
 
     async def _step(self, record, action, generation, vision=None, persona='', activity=None):
         await wait_for_voice(self.store.state.get('origin'))
@@ -2233,7 +2242,7 @@ class Main(star.Star):
         save(record)
 
     async def _comment(self, record, action, generation, activity=None):
-        """2026-11-08：评论 / 回复评论。用主人的号说话，所以每一步都要有据可查。
+        """2026-11-08：评论 / 回复评论。使用角色绑定的账号，每一步要有据可查。
 
         边界：只对本轮读过的视频；一轮最多 1 条；未确认防撞车；
               一天最多 9 条；只在 8:00–23:00；没 bili_jct 就一步不动。
@@ -2266,6 +2275,7 @@ class Main(star.Star):
             record['comment_status'] = 'uncertain_not_retried'
             self.store.save(record)
             return
+        self._check(generation)
         reason = self.store.reserve_comment_target(bvid, kind=kind, target_rpid=root or '')
         if reason:
             record['comment_status'] = reason
@@ -2300,6 +2310,10 @@ class Main(star.Star):
                          chars=len(text), code=answer.get('code'))
         self.store.save(record)
         short.emit('interaction', record, activity, kind, bvid, answer.get('status'), answer.get('rpid'), now())
+        if answer.get('reason') == 'platform_blocked':
+            code=answer.get('code')
+            raise PublicBlocked('public_access_blocked', status=code if code and code>0 else None,
+                                code=code if code and code<0 else None)
 
     async def _contact_autonomous(self, record, action, generation, activity):
         kind = action['action']
@@ -2375,7 +2389,7 @@ class Main(star.Star):
                 + legacy + contact + '你可以选择安静结束。')
 
     async def _interact(self, record, action, generation, activity=None):
-        """点赞 / 投币 / 稍后再看 / 关注。全是拿主人的号做的动作，所以限额写死。"""
+        """点赞 / 投币 / 稍后再看 / 关注。沿用绑定账号的既有额度。"""
         kind = action.get('action')
         bvid = str(action.get('bvid') or '')
         doc = record.get('reads', {}).get(bvid)
@@ -2432,6 +2446,10 @@ class Main(star.Star):
         self.store.audit('interact_result', round=record['id'], bvid=bvid, action=kind,
                          status=answer.get('status'), code=answer.get('code'))
         self.store.save(record)
+        if answer.get('reason') == 'platform_blocked':
+            code=answer.get('code')
+            raise PublicBlocked('public_access_blocked', status=code if code and code>0 else None,
+                                code=code if code and code<0 else None)
 
     async def _finish(self, record, action, provider, generation, activity=None):
         await wait_for_voice(self.store.state.get('origin'))
@@ -2466,18 +2484,15 @@ class Main(star.Star):
             except (TypeError, ValueError):
                 record['schedule_result'] = 'invalid_next_at'
         self.store.save(record)
-        # 2026-11-08 主人要求「视频进记忆这层放宽」：
-        #   没说记不记 → 你选中的都记（默认放行）
-        #   明说一串 BV  → 只记那几条
-        #   明说空数组   → 这次一条都不记（保留她的否决权）
+        # Picking evidence, sharing it and retaining it are independent choices.
         wanted = action.get('memory_bvids')
-        legacy = action.get('memory_bvid')
-        if isinstance(wanted, list):
-            memories = [r for r in selected if r['bvid'] in {str(v) for v in wanted}]
-        elif isinstance(legacy, str) and legacy:
-            memories = [r for r in selected if r['bvid'] == legacy]
-        else:
-            memories = list(selected)
+        if 'memory_bvids' not in action and isinstance(action.get('memory_bvid'),str):
+            wanted = [action['memory_bvid']] if action['memory_bvid'] else []
+        requested = {v for v in wanted if isinstance(v,str) and BV.fullmatch(v)} if isinstance(wanted,list) else set()
+        memories = [r for r in selected if r['bvid'] in requested]
+        record['memory_choice'] = ('selected' if memories else 'no_matching_evidence' if requested
+            else 'declined' if 'memory_bvids' in action or 'memory_bvid' in action else 'not_requested')
+        self.store.save(record)
         for row in memories:
             await wait_for_voice(self.store.state.get('origin'))
             self._check_start(generation)
@@ -2757,7 +2772,7 @@ class Main(star.Star):
                 '{"action":"finish","selected":[{"bvid":"...","evidence_id":"description或subtitle或frames或comment",'
                 '"quote":"逐字引用20到110字","why":"为何值得","thought":"自己的感想，不编事实"}],'
                 '"share":false,"share_text":"如要分享，写自己的话","memory_bvids":["BV..."],"next_at":"可选未来ISO北京时间"}。'
-                'memory_bvids 留空数组就是一条不记，省略字段则记下选中的内容；每条都要有证据。不必选中或分享。'
+                '想留长期记忆时明确列出 memory_bvids，只记列出的 BV 下通过核查的摘录。空数组或省略都不记。挑材料、记住和分享可分别决定。'
                 '同一话题别拆成几条。只回一个 JSON 对象。'
                 '\n当前记录（候选不是正文，exclude_bvids 是刚做过的，跳过它们）：'
                 + json.dumps(_without_credentials({**{k: record[k] for k in ('candidates', 'keywords', 'actions', 'calls')},
@@ -2936,7 +2951,7 @@ class Main(star.Star):
                 provider, persona = await self._provider_persona(event)
                 # 抽帧看图要用没包 JSON 的原生 provider（image_urls 只它有）
                 vision = provider
-                owned = structured_provider(provider)
+                owned = structured_provider(provider, origin=record.get("origin"), round_id=record.get("id"))
                 if owned is not None:
                     provider = owned
                 record['structured_output'] = 'json_object' if owned else 'validated_text'

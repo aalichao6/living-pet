@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from data.plugins._pet_config import BINS, BUDGET_GUARD, IDS, ONEBOT_MIRROR, PATHS, Path, RAW_CFG, SANDBOX
 import asyncio
-import glob
+import uuid
+from urllib.parse import urlsplit
+from .window import PaintClock
 import logging
 import os
 from pathlib import Path
@@ -38,6 +40,7 @@ from .engine import (
     find_album_entries_by_title,
     find_local_image_in_roots,
     format_recent_album_catalog,
+    GenerationFailed,
     generate_image_with_fallback,
     generate_image_with_reference,
     load_config,
@@ -119,22 +122,17 @@ def _extract_image_from_event(event: AstrMessageEvent) -> tuple[str, str] | None
     return None
 
 
-def _latest_temp_image() -> Path | None:
-    """Fallback to AstrBot's recent media_image_* temp file (within 10 minutes)."""
-    if not TEMP_IMAGE_DIR.is_dir():
-        return None
-    cands: list[Path] = []
-    for pat in ("media_image_*", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"):
-        for hit in glob.glob(str(TEMP_IMAGE_DIR / pat)):
-            p = Path(hit)
-            if p.is_file():
-                cands.append(p)
-    if not cands:
-        return None
-    newest = max(cands, key=lambda p: p.stat().st_mtime)
-    if time.time() - newest.stat().st_mtime <= 600:
-        return newest
-    return None
+def _image_ack(result):
+    if not isinstance(result,dict) or result.get("status") not in (None,"ok","success") or not bridge_accepted(result):
+        return False
+    payload = result.get("data",result)
+    mid = payload.get("message_id") if isinstance(payload,dict) else None
+    if type(mid) is int:
+        return mid != 0
+    if not isinstance(mid,str) or len(mid)>32:
+        return False
+    digits = mid.removeprefix("-")
+    return digits.isascii() and digits.isdigit() and bool(digits.lstrip("0"))
 
 
 class Main(star.Star):
@@ -143,12 +141,24 @@ class Main(star.Star):
         self._lock = asyncio.Lock()
         self._latest_chat_images: dict[str, tuple[str, str, float]] = {}
 
+    def _clock(self, event, *, material=False):
+        if isinstance(event,AutonomousOwnerEvent):
+            from data.plugins.own_time.actions import TOOL_TIMEOUTS
+            total = TOOL_TIMEOUTS["save_material" if material else "paint_picture"]
+        else:
+            try:
+                settings = self.context.get_config(event.unified_msg_origin)
+                total = int(settings["agent_runner"]["config"]["misc"]["tool_call_timeout"])
+            except Exception:
+                total = 120
+        return PaintClock(total,material=material)
+
     @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE, priority=95)
     async def _remember_chat_image(self, event: AstrMessageEvent):
         """Passively cache the latest private-chat image per sender for chat_latest."""
         try:
             uid = str(event.get_sender_id() or "").strip()
-            if not uid.isdecimal():
+            if not uid.isdecimal() or not qq_private(event,(OWNER,)):
                 return
             found = _extract_image_from_event(event)
             if found:
@@ -175,7 +185,7 @@ class Main(star.Star):
             except Exception:
                 uid = ""
             cached = self._latest_chat_images.get(uid)
-            if cached and time.time() - cached[2] <= CHAT_IMAGE_TTL:
+            if cached and 0 <= time.time() - cached[2] <= CHAT_IMAGE_TTL:
                 found = (cached[0], cached[1])
         if found:
             kind, ref = found
@@ -183,11 +193,7 @@ class Main(star.Star):
                 return await asyncio.to_thread(Path(ref).read_bytes), ref
             if kind == "url":
                 return await download_public_image(ref), ref
-        # 3. Fallback to recent AstrBot temp media image (owner private chat only)
-        if qq_private(event, (OWNER,)):
-            temp_img = await asyncio.to_thread(_latest_temp_image)
-            if temp_img is not None:
-                return await asyncio.to_thread(temp_img.read_bytes), str(temp_img)
+        # 全局临时目录混有别的会话，不能当成指定对话最近的图。
         return None
 
     async def _send_painting_to_dad(self, event: AstrMessageEvent, image_path: Path) -> tuple[bool, str]:
@@ -202,7 +208,7 @@ class Main(star.Star):
                 user_id=uid,
                 message=[{"type": "image", "data": {"file": image_path.as_posix()}}],
             )
-            if bridge_accepted(result):
+            if _image_ack(result):
                 try:
                     mark_reply(event, result)
                 except Exception:
@@ -210,10 +216,10 @@ class Main(star.Star):
                 return True, "sent"
             return False, "unconfirmed"
         except PermissionError as exc:
-            logger.info("yueyue_paint: send_private_msg blocked (%s)", exc)
+            logger.info("yueyue_paint: send_private_msg blocked (%s)", type(exc).__name__)
             return False, "quiet_or_blocked"
         except Exception as exc:
-            logger.warning("yueyue_paint: send_private_msg error (%s: %s)", type(exc).__name__, exc)
+            logger.warning("yueyue_paint: send_private_msg error (%s)", type(exc).__name__)
             return False, "failed"
 
     @llm_tool(name="save_material")
@@ -234,6 +240,7 @@ class Main(star.Star):
         if not private_access(event, "save_material"):
             return PRIVATE_ONLY
 
+        clock = self._clock(event,material=True)
         src = (source or "chat_latest").strip()
         clean_title = " ".join(str(title or "").split()).strip()[:40]
         clean_note = " ".join(str(note or "").split()).strip()[:200]
@@ -268,7 +275,7 @@ class Main(star.Star):
         except ValueError as exc:
             return f"这张图片来源暂时不能保存（{exc}）。"
         except Exception as exc:
-            logger.warning("yueyue_paint: save_material fetch failed (%s: %s)", type(exc).__name__, exc)
+            logger.warning("yueyue_paint: save_material fetch failed (%s)", type(exc).__name__)
             return f"没拿到这张图片（{type(exc).__name__}），先没存进素材库。"
 
         if not clean_title:
@@ -282,7 +289,11 @@ class Main(star.Star):
             logger.warning("yueyue_paint: save_material png convert failed (%s)", type(exc).__name__)
             return "这张文件不是有效的图片，没存进素材库。"
 
-        vision_summary, vlm_used = await describe_material_with_vlm(saved_path, cfg)
+        try:
+            vision_summary, vlm_used = await clock.call("material_review",
+                lambda: describe_material_with_vlm(saved_path,cfg),hold=4.,cap=50.)
+        except Exception:
+            vision_summary,vlm_used="（本次看图识别未成功，画面未确认）","unavailable"
         audience = _event_audience_for_write(event)
         ts_iso = when.isoformat()
         mat_id = make_material_id(saved_path.name, ts_iso)
@@ -295,7 +306,7 @@ class Main(star.Star):
             "title": clean_title,
             "note": clean_note,
             "source_type": source_type,
-            "source_ref": source_ref[:300],
+            "source_ref": ("chat_latest" if source_type=="qq_chat" else urlsplit(src).hostname if source_type=="url" else source_ref[:300]),
             "vision_summary": vision_summary,
             "vlm_used": vlm_used,
             "audience": audience,
@@ -304,6 +315,7 @@ class Main(star.Star):
             await asyncio.to_thread(append_material_entry, cfg, entry)
         except Exception as exc:
             logger.warning("yueyue_paint: failed to write materials.jsonl (%s)", type(exc).__name__)
+            return "素材图片已保存，素材目录登记待核对，先别再存。"
         short.emit("material", entry, when, getattr(event, "own_time", None))
 
         return (
@@ -373,7 +385,7 @@ class Main(star.Star):
         reference_image: str = "",
         reference_mode: str = "",
     ) -> str:
-        """拿起你自己的水彩速写画笔画一张画（也可同时传入参考图和文字想法一起喂给画笔），画完自动存进画册并亲眼看一眼成图细节。
+        """拿起你自己的水彩速写画笔画一张画（也可同时传入参考图和文字想法一起喂给画笔），画完保存到画册。主画笔等得久时会为备用画笔和回看留时间。请区分生成、下载和保存的回执，下载受阻时可稍后再试或改做别的。回看未确认时请只谈构思，分享结果待确认时别重复发。
 
         如果填了 reference_image，依然要在 scene 里用中文写清楚：想参照这张图画什么、要保留图里的什么主体、或者在原图基础上加点什么新东西、改成什么颜色和氛围。
 
@@ -398,6 +410,7 @@ class Main(star.Star):
         if not clean_title:
             clean_title = clean_scene[:12]
 
+        clock = self._clock(event)
         is_own_time = isinstance(event, AutonomousOwnerEvent)
         default_share = not is_own_time
         want_share = _parse_bool(share_with_dad, default_share)
@@ -406,7 +419,7 @@ class Main(star.Star):
             return "上一张画还在晾干，稍等一会儿再起笔。"
 
         async with self._lock:
-            cfg = load_config()
+            cfg = {**load_config(), "_paint_clock":clock}
             when = now_beijing()
             album_dir = Path(str(cfg.get("album_dir") or DEFAULT_ALBUM_DIR))
             temp_ref_file: Path | None = None
@@ -418,7 +431,7 @@ class Main(star.Star):
                     if not loaded:
                         return "最近聊天里没找到可以当参考的图片，让爹再发一次或者从素材库挑一张。"
                     ref_bytes, _ = loaded
-                    temp_ref_file = TEMP_IMAGE_DIR / f"paint_ref_{int(time.time() * 1000)}.png"
+                    temp_ref_file = TEMP_IMAGE_DIR / f"paint_ref_{uuid.uuid4().hex}.png"
                     await asyncio.to_thread(save_png_bytes, ref_bytes, temp_ref_file)
                     ref_info = {
                         "path": temp_ref_file,
@@ -439,17 +452,24 @@ class Main(star.Star):
             ref_mode_used = ""
             try:
                 if ref_info:
-                    raw_bytes, engine_used, ref_mode_used, _fallback_errs = await generate_image_with_reference(
-                        clean_scene, ref_info, cfg, reference_mode=clean_mode
-                    )
+                    raw_bytes, engine_used, ref_mode_used, _fallback_errs = await clock.call(
+                        "generate_ref",lambda: generate_image_with_reference(clean_scene,ref_info,cfg,
+                            reference_mode=clean_mode),generation=True)
                 else:
-                    raw_bytes, engine_used, _fallback_errs = await generate_image_with_fallback(clean_scene, cfg)
+                    raw_bytes, engine_used, _fallback_errs = await clock.call(
+                        "generate",lambda: generate_image_with_fallback(clean_scene,cfg),generation=True)
                 saved_path = await asyncio.to_thread(
                     save_png_bytes, raw_bytes, next_image_path(album_dir, clean_title, when)
                 )
             except Exception as exc:
-                logger.warning("yueyue_paint: generation failed: %s", exc)
-                return f"这次画笔没画出图（{type(exc).__name__}），先歇一会儿再试试。"
+                logger.warning("yueyue_paint: generation failed (%s)",type(exc).__name__)
+                if isinstance(exc,GenerationFailed):
+                    return "这次没能确认图片已保存。"+exc.describe()+"。未分享。"
+                if str(exc) == "reference_not_verified":
+                    return "参考图没能送进画笔，也没能核实其内容，未当成无参考的画继续生成。"
+                if isinstance(exc,TimeoutError) or any(t[0]=="timeout" for t in clock.timings.values()):
+                    return "画笔本次等待时间已用完，还没拿到可保存的图，未分享。"
+                return f"这次没能确认图片已保存（{type(exc).__name__}），未分享。"
             finally:
                 if temp_ref_file and temp_ref_file.exists():
                     try:
@@ -457,14 +477,23 @@ class Main(star.Star):
                     except OSError:
                         pass
 
-            actual_review, vlm_used = await review_image_with_vlm(
-                saved_path, clean_scene, cfg, reference_title=ref_title
-            )
+            try:
+                actual_review, vlm_used = await clock.call("review",
+                    lambda:review_image_with_vlm(saved_path,clean_scene,cfg,reference_title=ref_title),
+                    hold=(12. if want_share else 4.),cap=50.)
+            except Exception:
+                actual_review,vlm_used="（本次看图复盘未成功，画面未确认）","unavailable"
 
             shared = False
             share_status = "not_shared"
-            if want_share:
-                shared, share_status = await self._send_painting_to_dad(event, saved_path)
+            if want_share and clock.left() <= 4.:
+                share_status = "no_time"
+            elif want_share:
+                try:
+                    shared, share_status = await clock.call("share",
+                        lambda:self._send_painting_to_dad(event,saved_path),hold=3.,cap=20.)
+                except TimeoutError:
+                    share_status = "unconfirmed"
 
             audience = _event_audience_for_write(event, shared_with_dad=shared)
             entry: dict[str, Any] = {
@@ -493,10 +522,15 @@ class Main(star.Star):
                 await asyncio.to_thread(append_album_entry, cfg, entry)
             except Exception as exc:
                 logger.warning("yueyue_paint: failed to write album.jsonl (%s)", type(exc).__name__)
+                delivery = ("已收到发给爹的回执" if shared else "分享结果待核对"
+                            if share_status in ("unconfirmed","failed") else "未分享")
+                return f"图片已保存，画册登记待核对。{delivery}，请先核对，不要再发。"
             short.emit("painting", entry, when, getattr(event, "own_time", None))
 
             if want_share and shared:
                 share_note = "已把这张画发给爹看了，也收进了你的画册。"
+            elif want_share and share_status in ("no_bot","no_time"):
+                share_note = "画已收进画册，未发给爹（发送入口或时间不足）。"
             elif want_share and share_status == "quiet_or_blocked":
                 share_note = "画好了已收进你的画册（现在是夜间或发图受限，没发给爹）。"
             elif want_share:
@@ -504,6 +538,12 @@ class Main(star.Star):
             else:
                 share_note = "画好了，已收进你自己的画册（这次没发给爹）。"
 
+            if vlm_used == "unavailable" or not actual_review:
+                review_note = "【复盘状态】未确认，请先只说创作想法。"
+            else:
+                review_note = "【复盘状态】已看到成图，拿不准的细节请说明。"
+            if _fallback_errs:
+                review_note += " 这次用了备用画笔或参考方式。"
             ref_line = (
                 f"【参考素材】《{ref_title}》（模式：{'直喂图生图' if ref_mode_used == 'edit' else '看图写生'}）\n"
                 if ref_info else ""
@@ -528,7 +568,7 @@ class Main(star.Star):
                 f"【创作初衷】{clean_reason or '想画就画了'}｜原本想画：{clean_scene}\n"
                 f"【自己看一眼的实际画面】{actual_review}\n"
                 f"{dup_line}"
-                f"（上面是你亲眼看过的成图样子，跟爹聊这张画或写日记时按实际画面说，拿不准的细节就老实说不确定。）"
+                f"{review_note}"
             )
 
     @llm_tool(name="browse_album")
@@ -555,7 +595,8 @@ class Main(star.Star):
             reason = r.get("reason") or ""
             intended = r.get("intended_scene") or ""
             review = r.get("actual_vision_review") or "（未记录画面复盘）"
-            shared = "已发给爹" if r.get("shared_with_dad") else "自己收着"
+            shared = ("已发给爹" if r.get("shared_with_dad") else
+                      "分享结果待核对" if r.get("share_status") in ("unconfirmed","failed") else "自己收着")
             ref_t = r.get("reference_title") or ""
             ref_s = f"｜参考：《{ref_t}》" if ref_t else ""
             path = r.get("file_path") or ""

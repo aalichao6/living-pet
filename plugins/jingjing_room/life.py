@@ -70,6 +70,8 @@ class House:
         self.log=Journal(store)
         disk=self.log.state() or {}
         self.raw=disk.get("state")
+        self.changed=asyncio.Event()
+        self.closing=False
         self.revision=disk.get("revision",0)
         self.checkpoint=0
         self.process=None
@@ -77,6 +79,7 @@ class House:
         self.last=None
         self.preview=None
         self.refreshed=0
+        self.sleep_scope=None
         self.finished={}  # 仅本进程的近期动作回执，避免把任务消失当作完成。
     async def _close_worker(self):
         p,self.process=self.process,None
@@ -86,7 +89,12 @@ class House:
             except TimeoutError:
                 if p.returncode is None:p.kill()
                 await p.wait()
+    def stop_watch(self):
+        self.closing=True
+        self.changed.set()
+
     async def close(self):
+        self.stop_watch()
         async with self.lock:
             await self._close_worker()
     async def _compute(self, q):
@@ -109,10 +117,14 @@ class House:
         except BaseException:
             await self._close_worker()
             raise
+
     async def step(self, op="state", args=None, *, actor=IDS.bot_name, source="房间", rid=None,
                    expected=None, external=None, now=None, live=None, scope=None):
         async with self.lock:
-            if live:live()
+            if live:
+                proof=live()
+                if asyncio.iscoroutine(proof):
+                    await proof
             moment=int(time.time()*1000) if now is None else now
             args=args or {}
             signature=hashlib.sha256(encoded([source,actor,op,sorted(args.items())])).hexdigest()
@@ -123,11 +135,19 @@ class House:
                     return self.log.open(hit[1])
             if expected is not None and expected!=self.revision:
                 raise ValueError("房间状态已更新，请看一下当前状态再操作。")
+            action=args.get("action") if op=="act" else None
+            if action=="sleep" and self.last:
+                previous=self.last["home"].get("her") or {}
+                if previous.get("sleepPending") or previous.get("asleep"):
+                    return {**self.last,"ok":True,"message":"已经睡着" if previous.get("asleep") else "这一项已在进行"}
             q=dict(op=op,args=args,actor=actor,source=source,state=self.raw,external=external,now=moment,scope=scope,
                    botName=IDS.bot_name,ownerName=IDS.owner_name)
             if self.raw is None:q["legacy"]=self.store.room()
             r=await self._compute(q)
-            if live:live()
+            if live:
+                proof=live()
+                if asyncio.iscoroutine(proof):
+                    await proof
             revision=self.revision+int(bool(r["events"]) or (op!="state" and "error" not in r["result"]))
             home=r["home"];home["revision"]=revision
             care=r["garden"].get("care") or {}
@@ -148,18 +168,41 @@ class House:
             if r["events"] or rid or self.raw is None or moment-self.checkpoint>=45000 or revision!=self.revision:
                 with self.store.db:
                     for e in r["events"]:
-                        self.log.append(**e,source=source if op!="state" else "房间进度")
+                        origin=e.pop("origin",None)
+                        self.log.append(**e,source=origin or (source if op!="state" else "房间进度"))
                     self.store.db.execute("INSERT OR REPLACE INTO config(k,v) VALUES('home-v3',?)",
                         (self.log.box(dict(state=r["state"],revision=revision)),))
                     if rid:self.store.db.execute("INSERT INTO home_receipts VALUES(?,?,?)",
                         (rid,signature,self.log.box({k:v for k,v in res.items() if k not in ("home","garden")} | {"revision":revision})))
                 self.checkpoint=moment
+            previous=self.revision
             self.raw,self.revision,self.last=r["state"],revision,res
+            if revision!=previous:
+                ready,self.changed=self.changed,asyncio.Event()
+                ready.set()
+            # Track only the accepted intent. A later wake/stop must not complete an earlier request.
+            if res["ok"] and action=="sleep":
+                self.sleep_scope=scope
+            elif (res["ok"] and action in ("wake","stop","place","pickup")) or not (
+                    home["her"].get("asleep") or home["her"].get("sleepPending")):
+                self.sleep_scope=None
             self.refreshed=time.monotonic()
             for scope,stage,reason in r.get("finished",()):
                 self.finished[scope]=(stage,reason)
                 if len(self.finished)>32:self.finished.pop(next(iter(self.finished)))
             return res
+    async def pause_exploration(self):
+        # wait=check can return before the walk. Never apply a late cancel to a
+        # replacement, a QQ-directed walk, a purchase, or an unrelated need.
+        raw=self.raw or {}
+        work=raw.get("work") or {}
+        pending=(raw.get("sight") or {}).get("pending") or {}
+        tickets=[pending]
+        if work.get("label") in ("wander","command"):tickets.append(work)
+        for ticket in tickets:
+            scope=ticket.get("scope") or ""
+            if ticket.get("source")=="自主时间" and scope.startswith("own:"):
+                await self.step("cancel_job",source="自主时间",scope=scope)
     async def sample(self):
         async with self.lock:
             if self.preview is None:
@@ -186,9 +229,25 @@ class House:
         pending=bool(task or moving or h.get("sleepPending") or garden.get("进行中")
                      or l.get("drinking") or l.get("eating") or l.get("kettle")=="boiling")
         lamp=(home.get("env") or {}).get("lamp")
+        tree_mode=l.get("christmasTree")
+        tree_label=l.get("christmasTreeLabel") or {"twinkle":"星光闪烁","steady":"暖光常亮","off":"已关灯"}.get(tree_mode,"未知")
+        tree_desc=f"{tree_label}（爹送的2026圣诞礼物）" if tree_label!="未知" else "未知"
+        sg=l.get("snowGlobe") if isinstance(l.get("snowGlobe"),dict) else {}
+        sg_melody=sg.get("melodyLabel") or {"silent_night":"平安夜","merry_christmas":"圣诞快乐","jingle_bells":"铃儿响叮当"}.get(sg.get("melody"),"平安夜")
+        if sg.get("playing") and sg.get("snowing"):
+            sg_desc=f"正飘着雪、放着《{sg_melody}》"
+        elif sg.get("playing"):
+            sg_desc=f"正放着八音盒《{sg_melody}》"
+        elif sg.get("snowing"):
+            sg_desc=f"正飘着雪（八音盒未播，当前曲目：{sg_melody}）"
+        elif sg:
+            sg_desc=f"安静摆着（当前曲目：{sg_melody}）"
+        else:
+            sg_desc="未知"
         return {"睡眠":sleep,"精力":measure("energy"),"身体不适":measure("pain"),
                 "活动影响":{True:"目前不能走动",False:"身体没有限制走动"}.get(h.get("immobile"),"未知"),
                 "饥饿":measure("hunger"),"口渴":measure("thirst"),"如厕需求":measure("bladder"),"所在":room_label(h),
+                "视线":(f"方位{h['eyes']['yaw']}°，仰角{h['eyes']['pitch']}°"+("（转头中）" if h["eyes"]["turning"] else "")) if h.get("eyes") else "未知",
                 "当前动作":h.get("activity") or "未知","尚未结束":pending,"手头安排":task or "无",
                 "动作阶段":{"arriving":"在路上","using":"正在使用"}.get(l.get("workPhase"),l.get("workPhase") or "无"),
                 "当前阶段剩余秒":round(l.get("workLeftMs",0)/1000,1),
@@ -198,26 +257,58 @@ class House:
                 "烧水剩余秒":l.get("remaining"),"杯中饮品":l.get("drinkLabel") or "无",
                 "饮品温度":l.get("temperature") or "未知","房间灯":{True:"开",False:"关"}.get(lamp,"未知"),
                 "鲸鱼灯":{True:"开",False:"关"}.get(l.get("whaleLamp"),"未知"),
+                "客厅迷你圣诞树":tree_desc,"书桌鲸鱼雪花水晶球":sg_desc,
                 "菜园":garden,"其他活动":l.get("external") or "无","还在走":moving,
                 "预计抵达秒":round(h.get("etaMs",0)/1000,1) if moving else 0}
 
+    @staticmethod
+    def meal_overview(life):
+        deli=life.get("deli") or {}
+        items=[it for it in deli.get("items") or [] if isinstance(it,dict) and it.get("id")]
+        if not items:return {}
+        menu=[f"{it['id']}({it['label']}，{it['price']}金币)" for it in items]
+        bag={it["label"]:int(it.get("owned",0)) for it in items if int(it.get("owned",0))>0}
+        result={"暖潮熟食店":menu,"餐盒":bag or "空"}
+        order=deli.get("order")
+        if order:
+            result["熟食进度"]=(deli.get("progress") or "去熟食店吃")+next((it["label"] for it in items if it["id"]==order),order)
+        return result
+
+    @staticmethod
+    def wayfinding(home,full=False):
+        nav=home.get("navigation") or {}
+        if not nav.get("pos"):return {}
+        info={"脚下(x东,z南)":nav["pos"],"前右后左直行余量":nav.get("ways") or "先离座或绕行",
+              "视野内的可能地标（地图推算，细节需取景）":nav.get("possible") or "暂未定位"}
+        if nav.get("number"):info["在途路线编号"]=nav["number"]
+        if nav.get("pending"):info["暂停的目的地（可自行选择 resume）"]=nav["pending"]
+        if full:info["地图地标（不代表现在看见）"]="、".join(nav.get("map") or [])
+        else:info["地图附近"]=nav.get("near") or []
+        return info
     def overview(self,home):
         h,l=home["her"],home["life"]
         cup_desc=(l["cup"]+"捧着"+(l.get("drinkLabel") or (l["temperature"]+"茶"))) if l["cup"] else "空杯"
         pantry=l.get("pantry") or {}
-        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）"}
+        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）","strawberry_crepe":"草莓千层"}
         stock={names.get(k,k):v for k,v in pantry.items()} if pantry else {}
-        return {"位置":h["pos"],"所在":room_label(h),"姿势":h["pose"],"当前动作":h["activity"],
+        shop=l.get("shop") or {}
+        shop_items=shop.get("items") or []
+        shop_menu=[f"{it['id']}({it['label']}，{it['price']}金币)" for it in shop_items if isinstance(it,dict) and it.get("id")]
+        dessert_bag={it["label"]:int(it.get("owned",0)) for it in shop_items if isinstance(it,dict) and int(it.get("owned",0))>0}
+        return {"位置":h["pos"],"视线":self.current_life(home).get("视线"),"所在":room_label(h),"姿势":h["pose"],"当前动作":h["activity"],
                 "还在走":h["walking"],"预计抵达秒":round(h["etaMs"]/1000,1),"手头安排":l["work"],
                 "当前穿着":l.get("outfitLabel") or "蓝白女仆裙",
-                "衣柜衣服":[f"{o['id']}({o['label']})" for o in (l.get("outfits") or [])] or ["default(蓝白女仆裙)","claude_hoodie(小黄花卫衣套)","snow_whale(雪落鲸背（冬夜暖光）)","song_whale(春和景明-百褶藏鲸)"],
+                "衣柜衣服":[f"{o['id']}({o['label']})" for o in (l.get("outfits") or [])] or ["default(蓝白女仆裙)","claude_hoodie(小黄花卫衣套)","snow_whale(雪落鲸背（冬夜暖光）)","song_whale(春和景明-百褶藏鲸)","xmas_cloak(糖霜小鲸)","fluff_whale(雪绒鲸)"],
                 "水壶":{"empty":"空","boiling":"正在加热","boiled":"水已烧开"}[l["kettle"]],
                 "还有几秒烧开":l["remaining"],"杯子状态":cup_desc,"茶杯在谁手里":l["cup"] or "空杯",
                 "杯中饮品":{"cocoa":"热可可","tea":"茶"}.get(l.get("drink"),"无"),"茶温":l["temperature"],
                 "手里零食":l.get("snackDesc") or l.get("snackLabel") or "无","零食柜库存":stock,
+                "菜园金币":int(shop.get("coins",0)),"海风甜品店":shop_menu,"甜品盒":dessert_bag or "空",**self.meal_overview(l),
                 "鲸鱼灯":"开" if l["whaleLamp"] else "关","真实活动":l["external"],
                 **self.current_life(home),
                 "家具用法（use 的 target）":l.get("uses",{}),
                 "家具":{room:"/".join(spots) for room,spots in home["layout"]["spots"].items()}}
 def room_label(h):
-    return ("前往" if h["walking"] else "")+h["roomName"]+" · "+h["spotLabel"]
+    at=h["roomName"]+" · "+h["spotLabel"]
+    target=(h.get("destination") or {}).get("label")
+    return at+("，正去"+target if h["walking"] and target else "")

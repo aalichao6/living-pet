@@ -248,7 +248,7 @@ def is_target_deepseek_provider(inst: Any) -> bool:
     return "deepseek" in base or "deepseek" in pid or ptype == "openai_chat_completion"
 
 
-def wrap_provider_instance(inst: Any, recorder: AttemptRecorder) -> bool:
+def wrap_provider_instance(inst: Any, recorder: AttemptRecorder, *, fixed=None) -> bool:
     """Idempotently wrap inst._send_prepared; returns True if newly wrapped."""
     if not is_target_deepseek_provider(inst):
         return False
@@ -263,7 +263,7 @@ def wrap_provider_instance(inst: Any, recorder: AttemptRecorder) -> bool:
         started_dt = datetime.now(BEIJING)
         t0 = time.monotonic()
         try:
-            entry, purpose, corr_id = _infer_entry_and_purpose()
+            entry, purpose, corr_id = fixed or _infer_entry_and_purpose()
             model_name = str((payloads or {}).get("model") or getattr(inst, "get_model", lambda: "")() or "")
             is_stream = bool(options.get("stream"))
         except Exception:
@@ -287,8 +287,11 @@ def wrap_provider_instance(inst: Any, recorder: AttemptRecorder) -> bool:
                 raise
 
             elapsed = time.monotonic() - t0
-            actual_model = str(getattr(completion, "model", None) or model_name)
-            usage_obj = getattr(completion, "usage", None)
+            try:
+                actual_model = str(getattr(completion, "model", None) or model_name)
+                usage_obj = getattr(completion, "usage", None)
+            except Exception:
+                actual_model, usage_obj = model_name, None
             _safe_record(
                 recorder, attempt_id, corr_id, actual_model, started_dt, elapsed, elapsed,
                 entry, purpose, False, "ok", usage_obj,
@@ -312,9 +315,28 @@ def wrap_provider_instance(inst: Any, recorder: AttemptRecorder) -> bool:
             )
             raise
 
-        return _metered_stream(
-            raw_stream, recorder, attempt_id, corr_id, model_name, started_dt, t0, entry, purpose
+        result = _metered_stream(
+            raw_stream, recorder, attempt_id, corr_id, model_name, started_dt, t0, entry, purpose, prime=True
         )
+        # Enter the cleanup block now, without consuming an SDK chunk. Otherwise
+        # aclose before first anext silently leaks both the stream and its receipt.
+        await anext(result)
+        return result
+
+    def attach_child(child, *, entry, purpose, corr_id):
+        """Bind an isolated child for one request; do not register a transient model source."""
+        if child is inst or getattr(inst, "_send_prepared", None) is not metered_send_prepared:
+            return None
+        if not wrap_provider_instance(child, recorder, fixed=(entry, purpose, corr_id)):
+            return None
+        installed = child._send_prepared
+        def detach():
+            if getattr(child, "_send_prepared", None) is installed:
+                unwrap_provider_instance(child)
+        return detach
+
+    if fixed is None:
+        metered_send_prepared._ds_meter_child = attach_child
 
     metered_send_prepared._ds_meter_wrapped = True  # type: ignore[attr-defined]
     metered_send_prepared._ds_meter_orig = orig_send_prepared  # type: ignore[attr-defined]
@@ -341,27 +363,33 @@ async def _metered_stream(
     t0: float,
     entry: str,
     purpose: str,
+    *, prime=False,
 ):
     ttft: float | None = None
     captured_usage: Any = None
     actual_model = model_name
     status = "incomplete"
     try:
+        if prime:
+            yield None
         async for chunk in stream:
             if ttft is None:
                 ttft = time.monotonic() - t0
-            c_model = getattr(chunk, "model", None)
-            if c_model:
-                actual_model = str(c_model)
-            c_usage = getattr(chunk, "usage", None)
-            if c_usage is not None:
-                captured_usage = c_usage
-            else:
-                choices = getattr(chunk, "choices", None)
-                if choices:
-                    ch_u = getattr(choices[0], "usage", None)
-                    if ch_u is not None:
-                        captured_usage = ch_u
+            try:
+                c_model = getattr(chunk, "model", None)
+                if c_model:
+                    actual_model = str(c_model)
+                c_usage = getattr(chunk, "usage", None)
+                if c_usage is not None:
+                    captured_usage = c_usage
+                else:
+                    choices = getattr(chunk, "choices", None)
+                    if choices:
+                        ch_u = getattr(choices[0], "usage", None)
+                        if ch_u is not None:
+                            captured_usage = ch_u
+            except Exception:
+                pass
             yield chunk
         status = "ok"
     except asyncio.CancelledError:
@@ -436,7 +464,28 @@ def summarize_day(day: str, root: Path = DATA_DIR) -> dict[str, Any]:
     path = Path(root) / f"attempts-{day}.jsonl"
     if not path.is_file():
         return {"day": day, "attempts": 0}
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows, bad, dup, ids = [], 0, 0, set()
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+            if not isinstance(row, dict):
+                raise ValueError()
+        except ValueError:
+            bad += 1
+            continue
+        key = row.get("attempt_id")
+        if isinstance(key, str) and key:
+            if key in ids:
+                dup += 1
+                continue
+            ids.add(key)
+        rows.append(row)
+    statuses = {}
+    for r in rows:
+        state = str(r.get("status") or "unknown")
+        statuses[state] = statuses.get(state,0) + 1
     by_entry: dict[str, dict[str, Any]] = {}
     by_purpose: dict[str, dict[str, Any]] = {}
 
@@ -465,6 +514,10 @@ def summarize_day(day: str, root: Path = DATA_DIR) -> dict[str, Any]:
     return {
         "day": day,
         "attempts": len(rows),
+        "by_status": statuses, "bad_lines":bad, "duplicate_attempt_ids":dup,
+        "missing_usage":sum(not any(type(r.get(k)) is int for k in (
+            "prompt_tokens","prompt_cache_hit_tokens","prompt_cache_miss_tokens","completion_tokens")) for r in rows),
+        "unpriced_attempts":sum(not isinstance(r.get("est_cost_cny"), (int,float)) for r in rows),
         "hit_tokens": total_hit,
         "miss_tokens": total_miss,
         "cache_hit_rate": round(total_hit / total_in, 4) if total_in else None,

@@ -34,7 +34,7 @@ ROOM_USES = {
   "corridor/gallery": "欣赏画廊",
   "foyer/shoe": "整理鞋柜"
 }
-ROOM_ACTIONS = {"garden_resume":"接着处理菜园安排","garden_drop":"放弃待选菜园安排","toilet":"去洗手间","wake":"自己起床","stop":"停止房间动作","status":"查看身体和房间状态",
+ROOM_ACTIONS = {"turn":"转头","wander":"自由走动","garden_resume":"接着处理菜园安排","garden_drop":"放弃待选菜园安排","toilet":"去洗手间","wake":"自己起床","stop":"停止房间动作","status":"查看身体和房间状态",
                 "lamp_on":"打开房间灯","lamp_off":"关掉房间灯","snack_eat":"拿零食吃","go":"在家里走动",
                 "make_tea":"泡茶喝","make_cocoa":"冲可可喝","cocoa_window":"冲可可后在窗边喝",
                 "change_outfit":"换衣服","eat_snack":"继续吃手里的零食","sip":"喝手里的饮品",
@@ -100,6 +100,16 @@ class Capture:
         label = {"voice":f"{IDS.bot_name}用语音说过", "sing":f"{IDS.bot_name}用语音念唱过"}.get(form, f"{IDS.bot_name}说过")
         return ident in self.ledger.by_id or self.ledger.put(
             key, at, "qq", scope, "out", "dialogue", label + plain(message), stage="sent")
+
+    def room_view(self,ident,at,source,view,count):
+        # Autonomous activity already has a scoped picked/result pair.
+        caption={"eyes":"亲眼取景","overview":"全屋俯瞰取景","follow":"亲眼跟看取景"}.get(view)
+        if (type(ident) is not int or ident<1 or source not in ("主人QQ","房间私聊")
+                or not caption or type(count) is not int or not 1<=count<=3):
+            return False
+        return self.ledger.put(("home_view",ident),at,"room","private:qq:owner",IDS.bot_name,"result",
+                   f"{caption}，{source}时核对{count}张画面，房间经历#{ident}",
+                   tool="room_look",stage="done")
 
     def own_video(self, activity):
         """Only playback receipts tied to this precise autonomous attempt."""
@@ -195,7 +205,10 @@ class Capture:
             target = next((s for s in choice.bvids if VIDEO.fullmatch(s)),"")
         label = self.labels[choice.tool]
         if choice.tool=="room_activity":
-            if choice.args.get("action")=="use":
+            if choice.args.get("action")=="look":
+                view=choice.args.get("target") or "eyes"
+                label={"eyes":"亲眼取景","overview":"全屋俯瞰取景","stop":"结束跟看"}.get(view,"亲眼跟看取景")
+            elif choice.args.get("action")=="use":
                 label=ROOM_USES.get(choice.args.get("target"),"使用家具")
             else:
                 label=ROOM_ACTIONS.get(choice.args.get("action"),label)
@@ -215,7 +228,7 @@ class Capture:
             label = "查看B站收件箱，自己选择不回"
         if delegated: label = "主人托办的"+label
         outcome=OUTCOMES[stage]
-        if choice.tool=="room_activity" and choice.args.get("action") in ("use","toilet") and stage=="partial":
+        if choice.tool=="room_activity" and choice.args.get("action") in ("look","wander","turn","go","use","toilet") and stage=="partial":
             outcome="尚未确认做完"
         self.ledger.put((item,stage),at,"own",SELF,IDS.bot_name,"action",outcome+label+(" "+target if target else ""),
                         round_id=r,item=item,tool=choice.tool,target=target,stage=stage)

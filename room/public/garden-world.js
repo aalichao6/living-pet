@@ -122,16 +122,25 @@ export function createGardenWorld(world, renderer, { quality = 'balanced' } = {}
   for(const x of [.33,12.98]) {
     for(let i=0;i<12;i++) {
       const z=-.6-i*.56;
-      if(x<1&&z>-4.24&&z<-2.96)continue;
+      if(z>-4.24&&z<-2.96)continue;
       P('bevel',M.cream,x,.47,z,.09,.94,.11);
     }
     for(const y of [.28,.7]) {
-      if(x<1) {
-        P('box',M.endgrain,x,y,-5.78,.075,.07,3.08);
-        P('box',M.endgrain,x,y,-1.76,.075,.07,2.4);
-      } else P('box',M.endgrain,x,y,-3.94,.075,.07,6.75);
+      P('box',M.endgrain,x,y,-5.78,.075,.07,3.08);
+      P('box',M.endgrain,x,y,-1.76,.075,.07,2.4);
     }
   }
+  // East garden gate posts & folded gate leaf at z=-3.6 (mirrored with west gate) connecting main walk to bakery path.
+  for(const z of [-4.24,-2.96]) {
+    P('bevel',M.darkwood,12.98,.56,z,.15,1.12,.15);
+    P('bevel',M.endgrain,12.98,1.13,z,.21,.075,.21);
+    for(const y of [.26,.76])P('cyl',M.brass,13.07,y,z,.026,.1,.026);
+  }
+  for(let i=0;i<4;i++)P('bevel',M.cream,13.12,.49,-4.29-i*.15,.075,.87,.08);
+  for(const y of [.23,.72])P('box',M.endgrain,13.12,y,-4.53,.075,.065,.61);
+  B.rod(M.endgrain,[13.12,.25,-4.8],[13.12,.72,-4.27],.028);
+  P('bevel',M.gravel,12.96,.016,-3.60,.96,.022,.88);
+  P('bevel',M.stone,12.96,.034,-3.60,.64,.032,.56);
   // Gate leaves are folded back alongside the fence; the full aisle stays clear.
   for(const z of [-4.24,-2.96]) {
     P('bevel',M.darkwood,.33,.56,z,.15,1.12,.15);

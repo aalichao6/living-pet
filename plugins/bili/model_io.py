@@ -1,5 +1,7 @@
 """Single-object model boundary, without changing the normal chat provider."""
 import copy
+import hashlib
+import uuid
 import json
 import re
 
@@ -163,7 +165,7 @@ class StructuredProvider:
     methods are used here so the format reaches the API and one logical call
     cannot silently rotate keys or retry a failed HTTP request.
     """
-    def __init__(self, source):
+    def __init__(self, source, *, origin="", round_id=""):
         from astrbot.core.provider.sources.openai_source import ProviderOpenAIOfficial
         config = copy.deepcopy(source.provider_config)
         config['model'] = source.get_model()
@@ -171,16 +173,36 @@ class StructuredProvider:
         config['custom_extra_body'] = {**(extra if isinstance(extra, dict) else {}),
                                        'response_format': {'type': 'json_object'}}
         self.provider = ProviderOpenAIOfficial(config, copy.deepcopy(source.provider_settings))
+        self._source = source
+        self._entry = ("own_time" if origin == "autonomous" else
+                       "qq_private" if origin in ("manual", "conversation_self") else "other")
+        self._corr = "bv-" + hashlib.sha256(str(round_id or uuid.uuid4().hex).encode()).hexdigest()[:16]
 
     async def text_chat(self, *, prompt, contexts, system_prompt, func_tool=None):
         payload, _ = await self.provider._prepare_chat_payload(
             prompt, contexts=contexts, system_prompt=system_prompt)
-        return await self.provider._query(payload, None, request_max_retries=1)
+        # Resolve the optional hook anew on each call. The instance is local to
+        # this round. Never bind the source itself or replay a failed query.
+        detach = None
+        try:
+            attach = getattr(getattr(self._source, "_send_prepared", None), "_ds_meter_child", None)
+            if callable(attach):
+                detach = attach(self.provider, entry=self._entry, purpose="bili", corr_id=self._corr)
+        except Exception:
+            pass
+        try:
+            return await self.provider._query(payload, None, request_max_retries=1)
+        finally:
+            if callable(detach):
+                try:
+                    detach()
+                except Exception:
+                    pass
 
     async def close(self):
         await self.provider.terminate()
 
 
-def structured_provider(source):
+def structured_provider(source, *, origin="", round_id=""):
     from astrbot.core.provider.sources.openai_source import ProviderOpenAIOfficial
-    return StructuredProvider(source) if type(source) is ProviderOpenAIOfficial else None
+    return StructuredProvider(source, origin=origin, round_id=round_id) if type(source) is ProviderOpenAIOfficial else None

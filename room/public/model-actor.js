@@ -195,7 +195,7 @@ export class ModelActor {
     this._runStyle = runStyle === 'happy' ? 'happy' : 'hurry';
   }
 
-  update(dt, camera, { mode = 'overview', lookAtCamera = true } = {}) {
+  update(dt, camera, { mode = 'overview', lookAtCamera = true, neck=0, headPitch=0 } = {}) {
     if (!this.ready || !this.group.visible) return;
     this._t += dt;
     const target = this._target;
@@ -232,7 +232,7 @@ export class ModelActor {
     // 引擎 facing：0=北(-Z)、90=东(+X)、180=南(+Z)。
     // 模型正面 +Z 的三维 yaw 在 0 时朝南，所以映射是 yaw = π - facing；
     // 不是 facing+π（那在东西方向会左右倒置）。
-    const faceYaw = Math.PI - this._facing * Math.PI / 180;
+    const faceYaw = Math.PI - (this._facing+neck*.36) * Math.PI / 180;
     let yaw;
     if (walking || gardening) yaw = faceYaw;
     else if (lookAtCamera && mode !== 'eyes') yaw = Math.atan2(camera.position.x - this._pos.x, camera.position.z - this._pos.y);
@@ -245,7 +245,7 @@ export class ModelActor {
     const workLean = ['garden_till', 'garden_plant', 'garden_harvest'].includes(this._kind)
       ? -.11 - Math.sin(this._t * 3.8) * .035 : -.045;
     const targetRotX = lying ? -1.45 : sitting ? -0.1 : walking ? (happy ? -0.065 : -0.16) : gardening ? workLean : 0;
-    this.group.rotation.x += (targetRotX - this.group.rotation.x) * Math.min(1, dt * 6);
+    this.group.rotation.x += (targetRotX - (lying?0:headPitch*.00145) - this.group.rotation.x) * Math.min(1, dt * 6);
     const targetScaleY = lying ? 1 : sitting && this._elev - baseY > 0.12 ? 0.86 : sitting ? 0.92 : 1;
     this.group.scale.y += (targetScaleY - this.group.scale.y) * Math.min(1, dt * 6);
 

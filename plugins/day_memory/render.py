@@ -7,7 +7,7 @@ from .ledger import BEIJING, day, glyphs, plain, shorten
 
 CAP = {"dialogue":10, "action":6, "result":4}
 PERIODS = ("夜里", "早上", "中午", "下午", "晚上")
-ORIGINS = {"qq":"QQ", "own":"自主", "bili":"B站", "contact":"往来", "paint":"画画"}
+ORIGINS = {"room":"房间","cron":"定时","qq":"QQ", "own":"自主", "bili":"B站", "contact":"往来", "paint":"画画"}
 STEPS = {"started":"开始", "picked":"选中", "done":"完成", "partial":"部分完成",
          "idle":"未完成", "uncertain":"结果待确认", "interrupted":"已中断"}
 NEXT = re.compile(r"之后|后来|接下来|然后|接着做|下一件|看完后")

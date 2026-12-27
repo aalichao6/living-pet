@@ -1,9 +1,15 @@
+import {isMeal} from './deli-menu.js';
+import {buildDeli} from './deli-world.js';
+import {serving,boardDefaults,mealDefaults} from './bakery-goods.js';
 import {furniture as F} from './home-layout.js';
 import {buildObservationHall} from './observation-hall.js';
 import * as THREE from './vendor/three.module.js';
 
+import {eyeY} from './sight.js';
 import {createLagoon} from './lagoon.js';
 import {buildSideLandscape} from './side-landscape.js';
+import {buildBakery} from './bakery-world.js';
+import {buildChristmasGifts} from './christmas-gifts.js?v=20261225';
 
 // Furniture attaches to the original balcony and kitchen in their own coordinates.
 export function furnishYue(world) {
@@ -28,7 +34,11 @@ export function furnishYue(world) {
 
   const lagoon=createLagoon(world);
   buildSideLandscape(root,world.mats);
+  const deli=buildDeli(world);
+  const bakery=buildBakery(world,world.mats);
   const updateStairDoor=buildObservationHall(root,world.textures.wood);
+  const christmasGifts=buildChristmasGifts(world);
+  world.christmasGifts=christmasGifts;
 
   // The whale is an actual lamp with a body, flukes and two eyes.
   const lampGroup=new THREE.Group();lampGroup.position.set(F.whaleTable[0]-6.74,0,F.whaleTable[1]-8.46);root.add(lampGroup);
@@ -77,6 +87,8 @@ export function furnishYue(world) {
   const candyWhite=matte(0xfaf6ee), candyBlue=matte(0x2859a8), candyRed=matte(0xc83c3c);
   const noriGreen=matte(0x1f5c3a,{roughness:.55}), noriLeaf=matte(0x132b1c,{roughness:.45}), noriMint=matte(0x63a674);
   const pudCup=matte(0xf0f7ff,{roughness:.22,metalness:.05}), pudBody=matte(0xfae28c,{roughness:.3}), pudCaramel=matte(0x8a4212,{roughness:.2}), pudChill=matte(0xbfe4f8,{roughness:.25});
+  const crepePlate=matte(0xfbf7f2,{roughness:.28}), crepeGold=matte(0xf2d184,{roughness:.58}), crepeCream=matte(0xfffaf0,{roughness:.68});
+  const berryRed=matte(0xd93848,{roughness:.38}), berryPink=matte(0xf28b9b,{roughness:.52}), berryLeaf=matte(0x3f8c47,{roughness:.55});
 
   function buildSnackMesh(kind, scale=1){
     const g=new THREE.Group();
@@ -124,6 +136,20 @@ export function furnishYue(world) {
       mesh(g,new THREE.CylinderGeometry(.038,.040,.015,18),pudCaramel,0,.074,0);
       const rim=mesh(g,new THREE.TorusGeometry(.044,.0045,8,20),pudChill,0,.074,0);
       rim.rotation.x=Math.PI/2;
+    } else if(kind==='strawberry_crepe'){
+      mesh(g,new THREE.CylinderGeometry(.052,.042,.008,18),crepePlate,0,.005,0);
+      const layers=[
+        [.013,.007,crepeGold],[.020,.008,crepeCream],[.027,.006,crepeGold],
+        [.035,.010,berryPink],[.043,.006,crepeGold],[.051,.009,crepeCream],[.058,.006,crepeGold]
+      ];
+      for(const [ly,lh,lm] of layers){
+        const wedge=mesh(g,new THREE.CylinderGeometry(.044,.045,lh,3),lm,0,ly,0);
+        wedge.rotation.y=Math.PI/6;
+      }
+      oval(g,crepeCream,0,.066,-.004,.016,.009,.016);
+      const berry=mesh(g,new THREE.ConeGeometry(.013,.024,12),berryRed,0,.080,-.004);
+      berry.rotation.z=.1;
+      oval(g,berryLeaf,0,.069,-.004,.012,.004,.012);
     }
     g.scale.setScalar(scale);
     return g;
@@ -136,15 +162,17 @@ export function furnishYue(world) {
   box(cabinet,oakLight,0,1.55,0,.50,.032,.36);
   box(cabinet,matte(0x5c4432),0,.04,0,.46,.08,.31);
   box(cabinet,cream,0,.78,-.144,.43,1.44,.008);
-  const shelfY={fish:1.32,chips:1.10,chocolate:.88,rabbit:.66,seaweed:.44,pudding:.22};
-  const shelfItems={fish:[],chips:[],chocolate:[],rabbit:[],seaweed:[],pudding:[]};
+  const shelfY={fish:1.35,chips:1.155,chocolate:.96,rabbit:.765,seaweed:.57,pudding:.375,strawberry_crepe:.18};
+  const shelfCap={fish:6,chips:6,chocolate:6,rabbit:6,seaweed:6,pudding:6,strawberry_crepe:3};
+  const shelfItems={fish:[],chips:[],chocolate:[],rabbit:[],seaweed:[],pudding:[],strawberry_crepe:[]};
   for(const [kind,y] of Object.entries(shelfY)){
     box(cabinet,oakLight,0,y,0,.44,.020,.32);
     box(cabinet,bronze,0,y+.014,.155,.43,.007,.007);
-    for(let i=0;i<6;i++){
+    const cap=shelfCap[kind]||6;
+    for(let i=0;i<cap;i++){
       const col=i%3, row=Math.floor(i/3);
       const item=buildSnackMesh(kind,.80);
-      item.position.set((col-1)*.128,y+.011,.055-row*.105);
+      item.position.set((col-1)*.128,y+.011,cap<=3?.02:(.055-row*.105));
       item.rotation.y=(col-1)*-.08;
       cabinet.add(item);
       shelfItems[kind].push(item);
@@ -153,7 +181,7 @@ export function furnishYue(world) {
   if(Array.isArray(world.hotspots)){
     const hs=new THREE.Mesh(new THREE.CylinderGeometry(.38,.38,1.5,10),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));
     hs.position.set(F.snack[0],.75,F.snack[1]+.06);
-    hs.userData.hotspot={title:'零食柜',sub:'分格摆着小鱼干、薯片、巧克力、大白兔奶糖、海苔（脆脆的）和布丁（凉的）',room:'kitchen',spot:'snack',label:'零食柜前'};
+    hs.userData.hotspot={title:'零食柜',sub:'分格摆着小鱼干、薯片、巧克力、大白兔奶糖、海苔（脆脆的）、布丁（凉的）和草莓千层',room:'kitchen',spot:'snack',label:'零食柜前'};
     hs.name='hotspot:零食柜';
     root.add(hs);
     world.hotspots.push(hs);
@@ -167,14 +195,16 @@ export function furnishYue(world) {
     chocolate:buildSnackMesh('chocolate',1.18),
     rabbit:buildSnackMesh('rabbit',1.25),
     seaweed:buildSnackMesh('seaweed',1.14),
-    pudding:buildSnackMesh('pudding',1.18)
+    pudding:buildSnackMesh('pudding',1.18),
+    strawberry_crepe:buildSnackMesh('strawberry_crepe',1.18),
+    ...Object.fromEntries([...boardDefaults,...mealDefaults].map(({id})=>[id,serving(id,1.16)]))
   };
   for(const v of Object.values(heldVariants)){v.visible=false;heldSnack.add(v);}
 
-  let life={whaleLamp:true},her=null;
+  let life={whaleLamp:true},her=null,env={hour:14,lamp:true,asleep:false},lastFrameT=0;
   function orientYaw(view,cameraPosition){
     if(!her)return 0;
-    if(view!=='eyes' && !her.walking && her.spot==='free' && cameraPosition){
+    if(view!=='eyes' && !her.gaze && !her.walking && her.spot==='free' && cameraPosition){
       return Math.atan2(cameraPosition.x-her.pos[0],cameraPosition.z-her.pos[1]);
     }
     return Math.PI-(Number(her.facing)||0)*Math.PI/180;
@@ -189,7 +219,7 @@ export function furnishYue(world) {
 
     const pantry=life.pantry||{};
     for(const [kind,items] of Object.entries(shelfItems)){
-      const count=Number.isFinite(Number(pantry[kind]))?Number(pantry[kind]):6;
+      const count=Number.isFinite(Number(pantry[kind]))?Number(pantry[kind]):items.length;
       for(let i=0;i<items.length;i++) items[i].visible=i<count;
     }
 
@@ -202,7 +232,7 @@ export function furnishYue(world) {
         cup.position.set(10.24,.516,.42);
         cup.rotation.set(0,0,0);
       } else if(view==='eyes'){
-        const eye=1.22+(her.elev||0);
+        const eye=eyeY(her);
         const side=life.snack?.15:.08, fwd=.38;
         const sipLift=life.drinking?.06+Math.sin(t*.006)*.014:0;
         cup.position.set(her.pos[0]+fx*fwd+rx*side, eye-.25+sipLift, her.pos[1]+fz*fwd+rz*side);
@@ -225,14 +255,22 @@ export function furnishYue(world) {
     if(sk && heldVariants[sk] && her && !her.asleep && her.pose!=='lie'){
       heldSnack.visible=true;
       for(const [k,v] of Object.entries(heldVariants)) v.visible=(k===sk);
+      const served=isMeal(sk)&&her.room==='deli'&&her.spot==='window'&&her.pose==='sit'&&!her.walking;
+      heldSnack.scale.setScalar(served?1.78:1);
+      if(served){
+        // A plate rests on the mat even when she pauses for a drink or a chat.
+        heldSnack.position.set(F.deliChair[0]-.028,.879,F.deliTable[1]-.03);
+        heldSnack.rotation.set(0,0,0);
+        return;
+      }
       const eatLift=life.eating?.09+Math.sin(t*.008)*.018:0;
       if(view==='eyes'){
-        const eye=1.22+(her.elev||0);
+        const eye=eyeY(her);
         const side=-.15, fwd=.38;
         heldSnack.position.set(her.pos[0]+fx*fwd+rx*side, eye-.26+eatLift, her.pos[1]+fz*fwd+rz*side);
       } else {
-        const baseY=(her.pose==='sit'?.49:.73)+(her.elev||0);
-        const side=_petCup?-.19:-.13, fwd=.23;
+        const baseY=(her.pose==='sit'?.45:.58)+(her.elev||0);
+        const side=_petCup?-.19:-.14, fwd=.24;
         heldSnack.position.set(her.pos[0]+fx*fwd+rx*side, baseY+eatLift, her.pos[1]+fz*fwd+rz*side);
       }
       heldSnack.rotation.set(life.eating?.16:0, yaw, life.eating?Math.sin(t*.008)*.08:0);
@@ -247,6 +285,11 @@ export function furnishYue(world) {
       lagoon.hour(state?.hour);
       life=state?.life||life;
       her=state?.her;
+      env={hour:state?.hour??14,lamp:state?.env?.lamp!==false,asleep:Boolean(state?.her?.asleep)};
+      deli.update(life,state?.hour,state?.her);
+      bakery.updateMenu(life?.shop);
+      bakery.updateLight(state?.hour);
+      christmasGifts.update(lastFrameT||(typeof performance!=='undefined'?performance.now():0),life,env);
       light.intensity=life.whaleLamp?1.25:0;
       lightMat.emissiveIntensity=life.whaleLamp?1.05:.02;
       steam.visible=life.kettle==='boiling';
@@ -254,8 +297,11 @@ export function furnishYue(world) {
     },
     frame(t,view,cameraPosition,display){
       if (display) her=display;
+      lastFrameT=t;
       updateStairDoor(t,her,view==='overview'?null:cameraPosition);
       lagoon.frame(t,cameraPosition);
+      deli.frame(t);
+      christmasGifts.update(t,life,env);
       steam.scale.y=.08+Math.sin(t*.004)*.022;
       updateProps(t,view,cameraPosition);
     }

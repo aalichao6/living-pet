@@ -1,5 +1,6 @@
 """sieve v0.2：历史过筛（每天 15:00 自动跑，写入史库）。
 
+- 仅筛未处理的主人私聊原始流水。无新内容不回退到跨会话消息表。
 - 手动：工具 `sieve_history(scope, apply)` —— 默认 dry，只看不写；
 - 自动：每天 15:00（电脑常开的时段）筛最近 80 条，写入 `data\\memory\\history.jsonl`；
 - 史条目与记忆同 schema，带 origin=history；去重键 = who + said；
@@ -69,72 +70,7 @@ def _clean(text: str) -> str:
     return t.strip()
 
 
-def _exists(who: str, said: str) -> bool:
-    if not os.path.isfile(HIST):
-        return False
-    key = (said or "").strip()[:60]
-    try:
-        with io.open(HIST, encoding="utf-8") as stream:
-            for line in stream:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    r = json.loads(line)
-                except Exception:
-                    continue
-                if str(r.get("who")) == str(who) and (r.get("said") or "")[:60] == key:
-                    return True
-    except Exception:
-        pass
-    return False
-
-
-
-def _est(text) -> int:
-    """中文按字估算 token，够用于阈值判断。"""
-    if not text:
-        return 0
-    cn = sum(1 for ch in str(text) if "\u4e00" <= ch <= "\u9fff")
-    other = len(str(text)) - cn
-    return int(cn * 0.6 + other / 4)
-
-
-def _name2id():
-    """从历史表里建 昵称→QQ号 的对照。"""
-    m = {}
-    try:
-        con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True, timeout=5)
-        for name, sid in con.execute(
-            "select distinct sender_name, sender_id from platform_message_history"
-        ):
-            if name and sid and str(sid).isdigit():
-                m[str(name)] = str(sid)
-        con.close()
-    except Exception:
-        pass
-    return m
-
-
-def _norm_who(who: str) -> str:
-    w = (who or "").strip()
-    if not w:
-        return ""
-    if w.isdigit():
-        return w
-    if w in ("我", "她") or w in IDS.self_labels:
-        return IDS.bot_qq
-    # 2026-10-31 补：之前漏了「他」——流水里用户那条的说话人写的就是「他」，
-    # 于是筛出来的 who 就成了字符串「他」，星图上单独多出一个扇区。
-    if w in ("他", "主人", "爹", "老爹", IDS.owner_name):
-        return IDS.owner_qq
-    m = _name2id()
-    if w in m:
-        return m[w]
-    for k, sid in m.items():
-        if w in k or k in w:
-            return sid
-    return w
+from data.plugins._jingjing_tokens import estimate as _est
 
 
 CAP = 300
@@ -145,34 +81,64 @@ if _MEM_DIR not in sys.path:
 from _memory_io import append_jsonl_durable, atomic_write_jsonl, memory_lock
 
 
-def _enforce_cap() -> int:
-    """史库超 CAP 条时，把最老的非 pin 条目挪进 history_old.jsonl（归档，不删）。"""
-    try:
-        if not os.path.isfile(HIST):
-            return 0
-        with memory_lock(HIST):
-            rows = []
-            with io.open(HIST, encoding="utf-8") as hf:
-                for line in hf:
-                    line = line.strip()
-                    if line:
-                        try:
-                            rows.append(json.loads(line))
-                        except Exception:
-                            continue
-            if len(rows) <= CAP:
-                return 0
-            pins = [r for r in rows if r.get("pin")]
-            rest = [r for r in rows if not r.get("pin")]
-            overflow = len(rows) - CAP
-            moved = rest[:overflow]
-            keep = pins + rest[overflow:]
-            keep.sort(key=lambda r: str(r.get("t", "")))
-            append_jsonl_durable(OLD, moved)
-            atomic_write_jsonl(HIST, keep)
-            return len(moved)
-    except Exception:
+from _memory_io import atomic_write_json, atomic_write_text
+
+
+def _strict_rows(path):
+    if not os.path.isfile(path):
+        return []
+    with io.open(path, encoding="utf-8-sig") as f:
+        data = [json.loads(line) for line in f if line.strip()]
+    if any(not isinstance(x, dict) for x in data):
+        raise ValueError("invalid_record")
+    return data
+
+
+def _enforce_cap():
+    """调用方持有 HIST 锁。先确认旧库持久化，失败时保留现库。"""
+    rows = _strict_rows(HIST)
+    overflow = max(0, len(rows) - CAP)
+    if not overflow:
         return 0
+    keep, moved = [], []
+    for row in rows:
+        if len(moved) < overflow and not row.get("pin"):
+            moved.append(row)
+        else:
+            keep.append(row)
+    if len(moved) != overflow:
+        raise ValueError("protected_overflow")
+    with memory_lock(OLD, timeout=1):
+        archived = _strict_rows(OLD)
+        # 现库替换失败时，重做只补缺失的副本。无编号行按原始完整内容及重数核实。
+        from collections import Counter
+        def stamp(row):
+            return json.dumps(row, sort_keys=True, ensure_ascii=False)
+        ids = {}
+        for item in archived:
+            if item.get("entry_id"):
+                ids.setdefault(item["entry_id"],set()).add(stamp(item))
+        old = Counter(stamp(r) for r in archived)
+        needed = []
+        for row in moved:
+            key, uid = stamp(row), row.get("entry_id")
+            if uid and uid in ids and ids[uid] != {key}:
+                raise ValueError("archive_id_conflict")
+            if old[key]:
+                old[key] -= 1
+            else:
+                needed.append(row)
+        if needed:
+            with io.open(OLD, "r", encoding="utf-8", newline="") if os.path.isfile(OLD) else io.StringIO("") as stream:
+                prefix = stream.read()
+            if prefix and not prefix.endswith("\n"):
+                prefix += "\n"
+            atomic_write_text(OLD, prefix+"".join(json.dumps(r,ensure_ascii=False)+"\n" for r in needed))
+        if Counter(stamp(r) for r in moved) - Counter(stamp(r) for r in _strict_rows(OLD)):
+            raise OSError("archive_not_confirmed")
+        atomic_write_jsonl(HIST, keep)
+    return len(moved)
+
 
 class Main(star.Star):
     def __init__(self, context: star.Context) -> None:
@@ -184,6 +150,9 @@ class Main(star.Star):
             pass
         self._sieving = False
         self._last_sediment = 0.0
+        self._run_guard = asyncio.Lock()
+        self._sediment_task = None
+        self._closing = False
 
 
     # ---------- 原始流水：每轮落一行，永不截断 ----------
@@ -230,6 +199,11 @@ class Main(star.Star):
         self._task = asyncio.create_task(self._daily_loop())
 
     async def terminate(self) -> None:
+        self._closing = True
+        extra = self._sediment_task
+        if extra and not extra.done():
+            extra.cancel()
+            await asyncio.gather(extra, return_exceptions=True)
         task = getattr(self, "_task", None)
         if task and not task.done():
             task.cancel()
@@ -255,11 +229,11 @@ class Main(star.Star):
             if time.time() - self._last_sediment < SEDIMENT_COOLDOWN:
                 return
             sp = req.system_prompt or ""
-            est = _est(sp) + sum(_est(c if isinstance(c, str) else str(c)) for c in (req.contexts or []))
+            est = _est(sp) + _est(req.contexts or [])
             if est < int(WINDOW * SEDIMENT_RATIO):
                 return
             self._sieving = True
-            asyncio.create_task(self._do_sediment(event, est))
+            self._sediment_task = asyncio.create_task(self._do_sediment(event, est))
         except Exception:
             pass
 
@@ -347,39 +321,21 @@ class Main(star.Star):
         return _Auto()
 
     # ---------- 取数 ----------
-    def _raw_cursor(self) -> int:
-        try:
-            if os.path.isfile(RAW_CURSOR):
-                with io.open(RAW_CURSOR, encoding="utf-8") as stream:
-                    return int(json.load(stream).get("cursor", 0))
-        except Exception:
-            pass
-        return 0
+    def _raw_cursor(self):
+        if not os.path.isfile(RAW_CURSOR):
+            return 0
+        with io.open(RAW_CURSOR, encoding="utf-8-sig") as stream:
+            cursor = json.load(stream)["cursor"]
+        if type(cursor) is not int or cursor < 0:
+            raise ValueError("bad_cursor")
+        return cursor
 
-    def _set_raw_cursor(self, n: int) -> None:
-        try:
-            with io.open(RAW_CURSOR, "w", encoding="utf-8") as stream:
-                json.dump({"cursor": n}, stream)
-        except Exception:
-            pass
+    def _set_raw_cursor(self, n):
+        atomic_write_json(RAW_CURSOR, {"cursor": n})
 
     def _raw_lines(self):
-        """读整条流水，返回 (行列表, 总行数)。游标是行号，append-only 所以稳。"""
-        rows = []
-        if not os.path.isfile(RAW):
-            return rows, 0
-        try:
-            with io.open(RAW, encoding="utf-8", errors="replace") as stream:
-                for line in stream:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        rows.append(json.loads(line))
-                    except Exception:
-                        continue
-        except Exception:
-            pass
+        with memory_lock(RAW, timeout=1):
+            rows = _strict_rows(RAW)
         return rows, len(rows)
 
     @staticmethod
@@ -395,30 +351,6 @@ class Main(star.Star):
             if b:
                 out.append(("我", IDS.bot_qq, b))
         return out
-
-    def _recent_lines(self, limit: int):
-        lines = []
-        con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True, timeout=5)
-        for sname, sid, content in con.execute(
-            "select sender_name, sender_id, content from platform_message_history "
-            "order by created_at desc limit ?", (limit,)
-        ):
-            try:
-                payload = json.loads(content)
-            except Exception:
-                continue
-            segs = (payload or {}).get("message") or []
-            text = "".join(
-                s.get("text", "") for s in segs
-                if isinstance(s, dict) and s.get("type") in ("plain", "text")
-            )
-            text = _clean(text)
-            if not text or EMOJI.match(text) or (len(text) <= 2 and text in STOPWORDS):
-                continue
-            speaker = "我" if str(sid) == IDS.bot_qq else (sname or sid)
-            lines.append((speaker, str(sid), text))
-        con.close()
-        return lines
 
     @staticmethod
     def _parse(reply: str):
@@ -442,24 +374,32 @@ class Main(star.Star):
 
     # ---------- 主流程 ----------
     async def _run(self, scope: int, apply: bool, event, auto: bool = False) -> str:
-        if event is None:
-            return "没事件，跳过。"
+        if event is None or self._closing:
+            return "没有可用的过筛入口。"
+        if self._run_guard.locked():
+            return "已有过筛正在进行，这次没有重复启动。"
+        async with self._run_guard:
+            try:
+                return await self._process(scope, apply, event, auto)
+            except (OSError, ValueError, KeyError, TypeError):
+                return "原始流水或进度暂时无法核对，未推进，先检查来源。"
 
-        # 优先筛原始流水（游标增量，绝不漏）；流水是空的才退回老数据源
+    async def _process(self, scope, apply, event, auto):
         rows, total = self._raw_lines()
         cursor = self._raw_cursor()
-        new_cursor = cursor
-        if total > cursor:
-            pairs = [(line, row) for row in rows[cursor:] if isinstance(row, dict)
-                     for line in self._raw_to_lines([row])]
-            lines = [line for line, _ in pairs]
-            new_cursor = total
-            source = "流水"
-        else:
-            lines = self._recent_lines(scope)
-            source = "消息表"
+        if total < cursor:
+            raise ValueError("raw_changed")
+        if total == cursor:
+            return "没有新的主人私聊流水，未改查其他会话。"
+        new_cursor = total if auto else min(total, cursor + scope)
+        batch = rows[cursor:new_cursor]
+        if any(r.get("umo") != OWNER_ORIGIN or str(r.get("who")) != OWNER for r in batch):
+            return "本段来源与主人私聊不符，未过筛或推进。"
+        pairs = [(line,row) for row in batch for line in self._raw_to_lines([row])]
+        lines = [line for line, _ in pairs]
+        source = "流水"
         if not lines:
-            return "没有新内容要筛。"
+            return "没有有效原话可筛，未推进。"
         chunks = [lines[i:i + BATCH] for i in range(0, len(lines), BATCH)]
         provider = None
         try:
@@ -470,6 +410,7 @@ class Main(star.Star):
             return "拿不到模型，过不了筛。"
 
         kept = []
+        unverified = 0
         for index, chunk in enumerate(chunks):
             # 带上 QQ 号：只给名字的话，模型会把「他」照抄成 who
             body = "\n".join("%s(%s) | %s" % (sp, sid or "?", tx) for sp, sid, tx in chunk)
@@ -477,8 +418,11 @@ class Main(star.Star):
                 resp = await provider.text_chat(prompt=PROMPT + body, contexts=[])
                 reply = getattr(resp, "completion_text", "") or ""
             except Exception as e:
-                return "模型调用失败：%s" % e
-            for item in self._parse(reply):
+                return "模型调用失败：%s" % type(e).__name__
+            parsed = self._parse(reply)
+            if not parsed and reply.strip().strip(chr(96)).strip().removeprefix('json').strip() != "[]":
+                return "过筛结果无法解析，未写入或推进。"
+            for item in parsed:
                 # 模型只提议内容，来源和编号全部由本地重算。
                 item.pop("_source", None)
                 if source == "流水":
@@ -493,50 +437,67 @@ class Main(star.Star):
                                 and row.get("turn_id")):
                             item["_source"] = dict(source_origin=OWNER_ORIGIN, source_time=row.get("t"),
                                 source_turn=row["turn_id"], source_role="user" if line[0]=="他" else "bot")
-                kept.append(item)
+                if item.get("_source"):
+                    kept.append(item)
+                else:
+                    unverified += 1
 
-        if not kept:
-            if apply and new_cursor > cursor:
-                self._set_raw_cursor(new_cursor)      # 这批判过、没值得记的，游标照样前进，别反复嚼
-            return "筛完了，没有值得记的。"
-
-        written = 0
+        written, moved, skipped = 0, 0, 0
+        notices = []
+        if unverified:
+            notices.append("原话或出处不能唯一核实，跳过 %d 条" % unverified)
         if apply:
+            if self._closing:
+                return "插件正在切换，本次未写入。"
             ts = time.strftime("%Y-%m-%d %H:%M")
-            with memory_lock(HIST, timeout=1):
-                for k in kept[:MAX_KEEP]:
-                    who = _norm_who(str(k.get("who") or ""))
-                    said = (k.get("said") or "")[:120]
-                    if not said or _exists(who, said):
-                        continue
-                    rec = {
-                        "t": ts,
-                        "kind": k.get("kind") if k.get("kind") in ("fact", "event", "lesson") else "event",
-                        "origin": "history",
-                        "who": who,
-                        "subject": who,
-                        "said": said,
-                        "text": (k.get("text") or said)[:60],
-                        "src": "群聊/私聊历史 · 筛子 %s（%s %d 轮）" % (ts, source, len(lines)),
-                        "feel": "",
-                        "refs": 0,
-                        "superseded_by": None,
-                        "pin": False,
-                        "unverified": not who,
-                    }
-                    rec.update(entry_id=uuid.uuid4().hex, source_kind=source)
-                    rec.update(k.get("_source", {}))
-                    append_jsonl_durable(HIST, [rec])
-                    written += 1
-
-        if apply:
-            moved = _enforce_cap()
-            if moved:
-                written = max(0, written - moved)
-            if new_cursor > cursor:
-                self._set_raw_cursor(new_cursor)
+            try:
+                with memory_lock(HIST, timeout=1):
+                    if cursor != self._raw_cursor() or batch != self._raw_lines()[0][cursor:new_cursor]:
+                        return "原始流水或进度已变化，本次未写入。"
+                    hist = _strict_rows(HIST)
+                    older = _strict_rows(OLD)
+                    known = {(str(r.get("who")), (r.get("said") or "").strip()) for r in hist+older}
+                    inserts = []
+                    for k in kept[:MAX_KEEP]:
+                        who = str(k.get("who","")).strip()
+                        said = k["said"]
+                        if (who,said.strip()) in known:
+                            skipped += 1
+                            continue
+                        known.add((who,said.strip()))
+                        rec = dict(t=ts,kind=k.get("kind") if k.get("kind") in ("fact","event","lesson") else "event",
+                                   origin="history",who=who,subject=who,said=said,text=str(k.get("text") or said)[:60],
+                                   src="主人私聊历史 · 筛子 %s（流水 %d 轮）" % (ts,len(batch)),
+                                   feel="",refs=0,superseded_by=None,pin=False,unverified=False,
+                                   entry_id=uuid.uuid4().hex,source_kind=source)
+                        rec.update(k["_source"])
+                        inserts.append(rec)
+                    if inserts:
+                        atomic_write_jsonl(HIST,hist+inserts)
+                        written=len(inserts)
+                    try:
+                        moved=_enforce_cap()
+                    except Exception:
+                        notices.append("迁出待核对，保留现库，不要重复写入")
+                    try:
+                        self._set_raw_cursor(new_cursor)
+                    except Exception:
+                        notices.append("进度未确认，重查前先核对已写入条目")
+            except Exception:
+                return "史库或原始流水无法核对，进度未推进，写入状态待核实，不要盲目重试。"
         head = "筛出 %d 条" % len(kept)
-        head += ("，写进史库 %d 条" % written) if apply else "（dry，未写入）"
+        if apply:
+            head += "，写进史库 %d 条，重复跳过 %d 条" % (written,skipped)
+            if not any(x.startswith("迁出") for x in notices):
+                head += "，迁出 %d 条" % moved
+            if len(kept)>MAX_KEEP:
+                head += "，超过单次上限未写 %d 条" % (len(kept)-MAX_KEEP)
+            if notices:
+                head += "，"+"，".join(notices)
+        else:
+            head += "（预览，未写入）"
+        if not kept:
+            return head
         body = "\n".join(
             "- [%s] %s：%s → %s" % (k.get("kind", "?"), k.get("who", "?"),
                                     (k.get("said") or "")[:34], k.get("text", ""))
@@ -546,10 +507,10 @@ class Main(star.Star):
 
     @llm_tool(name="sieve_history")
     async def sieve_history(self, event: AstrMessageEvent, scope: str = "80", apply: str = "no") -> str:
-        """在主人私聊把最近的历史过筛，挑出值得记的。默认试跑。
+        """主人私聊按进度从未筛流水中挑选。默认预览，不混查群聊。返回新增、重复和迁出数，遇到待核对先勿重试。
 
         Args:
-            scope(string): 看最近多少条，默认 80，最多 120
+            scope(string): 本次最多看多少轮未筛私聊，默认 80，最多 120
             apply(string): 填 yes 才真的写进史库；默认 no（试跑）
         """
         if not private_access(event):

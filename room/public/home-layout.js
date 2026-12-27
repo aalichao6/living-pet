@@ -1,5 +1,22 @@
 // Coordinates are metres in the room's X/Z plane. No DOM dependencies.
 export const yard = Object.freeze({x:-.65, width:1, entry:6.25, gate:-3.6, lane:.72});
+export const bakery = Object.freeze({
+  x0: 18.2, x1: 22.0, z0: -6.0, z1: -0.8, h: 2.74,
+  doorZ: -2.02, doorWidth: 1.15, doorHeight: 2.15,
+  eastGateZ: -3.60
+});
+// The fence footing ends at 13.28. Tangents are parallel to the thresholds.
+export function shopWalk(t) {
+  const u=Math.max(0,Math.min(1,t));
+  return [13.28+4.07*t, bakery.eastGateZ+(bakery.doorZ-bakery.eastGateZ)*u*u*(3-2*u)];
+}
+// A single centreline for the paving, pick surface and pathfinder. +Z is right from the garden.
+export const deli=Object.freeze({x0:19.6,x1:23.8,z0:.78,z1:6.18,doorZ:1.94,doorWidth:1.26,h:2.77});
+export function deliWalk(t) {
+  const [x,z]=shopWalk(.625), u=1-t;
+  return [x*u**3+3*16.68*u*u*t+3*17.1*u*t*t+19.13*t**3,
+          z*u**3+3*(-1.29)*u*u*t+3*deli.doorZ*u*t*t+deli.doorZ*t**3];
+}
 export const plots = Object.freeze(Array.from({length:8},(_,id)=>Object.freeze({
   id, x:[2,4.7,7.4,10.1][id%4], z:id<4?-2.2:-5, width:2.05, depth:1.65
 })));
@@ -25,6 +42,13 @@ export const furniture = Object.freeze({
   railLeaf:[5.10,8.70,.36,.36], chairLeaf:[7.96,7.88,.31,.31],
   bench:[10.92,11.36,1.85,.68],
   shoe:[.27,5.30,.38,.82],
+  deliCounter:[22.68,2.89,.84,3.0], deliHearth:[23.51,2.89,.41,3.25],
+  deliShowcase:[19.98,4.21,.59,2.50], deliTable:[21.7,5.61,2.55,.64],
+  deliChair:[21.7,4.84,.45,.44], deliSpare:[22.65,4.84,.45,.44],
+  bakeryCupboard:[20.1,-5.72,2.94,.36],bakeryDoorLeaf:[18.80,-1.418,.99,.085],
+  bakeryCounter:[21.18,-4.05,.76,2.90],
+  bakeryShowcase:[18.68,-4.30,.46,2.20],
+  bakeryTable:[20.98,-1.55,.64,.64],
 });
 const stand = (pos,facing)=>({pos,facing,pose:'stand'});
 const seat = (key,elev,facing)=>({pos:furniture[key].slice(0,2),pose:'sit',elev,facing});
@@ -46,6 +70,15 @@ export const anchors=Object.freeze({
   'living/water':stand([furniture.water[0],6.69],180),
   'living/sofa':{...seat('sofa',.48,0),pos:[6.30,5.145]},
   'living/tv':{pos:[6.3,2.86],pose:'sit',elev:.02,facing:0}, 'living/shelf':stand([7.59,1.75],90),
+  'deli_path/front':stand(deliWalk(1),90),
+  'deli/counter':stand([21.64,2.86],90),
+  'deli/showcase':stand([20.97,3.83],-90),
+  'deli/window':seat('deliChair',.48,180),
+  'bakery/counter':stand([20.12,-3.28],90),
+  'bakery/showcase':stand([19.55,-4.55],-90),
+  'bakery/window':stand([19.85,-1.55],180),
+  'bakery_path/front':stand([17.35,-2.02],90),
+  'bakery_path/walk':stand(shopWalk(.5),90),
 });
 // Pick a visible object, then walk to its use position.
 export const pickTargets=Object.freeze({

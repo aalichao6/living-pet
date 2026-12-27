@@ -7,6 +7,7 @@ import uuid
 
 from .ledger import day
 from .render import block
+from .legacy import without_legacy
 
 _private_call = ContextVar("ephemeral_http_request", default=False)
 
@@ -86,14 +87,56 @@ class View:
         self.ledger,self.audience,self.query = ledger,audience,query or ""
         self.guard,self.exclude = guard,exclude
         self.dedup_since_getter = dedup_since_getter
+        self.private_insert = None
+
+    def focus(self, prompt, before, select, limit):
+        """Opt in on a single direct request with contexts=[]. Never persist this context."""
+        if self.audience != "owner" or not before or not prompt.endswith(before):
+            raise ValueError("private prompt")
+        self.private_insert = (prompt, before, select, min(int(limit),1200))
+
+    def _focused(self, payload, rows, now, nonce):
+        expected,before,select,limit=self.private_insert
+        messages=payload.get("messages",())
+        users=[i for i,m in enumerate(messages) if m.get("role")=="user"]
+        if len(users)!=1: return payload,None
+        i=users[0]
+        content=messages[i].get("content")
+        parts=[{"type":"text","text":content}] if isinstance(content,str) else list(content or [])
+        targets=[j for j,p in enumerate(parts) if p.get("type")=="text" and p.get("text")==expected]
+        if len(targets)!=1: return payload,None
+        top, bottom=opening(day(now),nonce),closing(nonce)
+        available=limit-len(top)-len(bottom)-4
+        if available<=0:return payload,None
+        body=select(rows,now,available)
+        if not body or len(body)>available:return payload,None
+        text=top+"\n"+body.replace("<<<","〈〈〈").replace(">>>","〉〉〉")+"\n"+bottom+"\n"
+        j=targets[0]
+        from astrbot.core.agent.message import TextPart
+        inserted=TextPart(text=text).mark_as_temp().model_dump()
+        addition=[{**parts[j],"text":expected[:-len(before)]}] if len(expected)>len(before) else []
+        parts[j:j+1]=[*addition,inserted,{**parts[j],"text":before}]
+        check=self.ledger.clock()
+        if (not self.ledger.enabled or self.guard and not self.guard() or check<now or
+                any(r["expires"]<=check for r in rows) or day(now)!=day(check)):
+            return payload,None
+        new=list(messages)
+        new[i]={**messages[i],"content":parts}
+        return {**payload,"messages":new},(nonce,day(now))
 
     def project(self, payload):
         from astrbot.core.agent.message import TextPart
         now=self.ledger.clock()
         if not self.ledger.enabled or (self.guard and not self.guard()):
             return payload,None
+        history = payload.get("messages")
+        clean = without_legacy(history)
+        if clean is not history:
+            payload = {**payload,"messages":clean}
         nonce=uuid.uuid4().hex
         rows=self.ledger.rows(self.audience,now=now,exclude=self.exclude)
+        if self.private_insert is not None:
+            return self._focused(payload,rows,now,nonce)
         dedup_since = None
         if callable(self.dedup_since_getter):
             try:

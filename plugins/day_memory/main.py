@@ -75,8 +75,21 @@ class Main(star.Star):
         super().__init__(context)
         self.store=self.capture=self.task=None
         self.filters=[]
+        self._daily_release=self._summary_release=None
 
     async def initialize(self):
+        if self.task is not None and not self.task.done():
+            return
+        try:
+            from .cron_guard import install
+            if self._daily_release is None:
+                self._daily_release = install(self.context, lambda: self.store)
+            from .legacy import protect_summary
+            if self._summary_release is None:
+                self._summary_release = protect_summary()
+            logging.getLogger("astrbot").info("YUE_DAILY isolated jobs + summary filter attached")
+        except Exception as exc:
+            logging.getLogger("astrbot").error("YUE_DAILY install failed [%s]",type(exc).__name__)
         try:
             self.store=Ledger(Path(get_astrbot_data_path())/"day_memory")
             self.capture=Capture(self.store,OWNER_ID,{k:v.label for k,v in TOOLS.items()})
@@ -150,6 +163,11 @@ class Main(star.Star):
         req._transient_wire_options=for_provider
 
     async def terminate(self):
+        for key in ("_daily_release","_summary_release"):
+            release=getattr(self,key,None)
+            if release:
+                release()
+                setattr(self,key,None)
         if self.capture: bus.detach(self.capture)
         if self.store: self.store.enabled=False
         if self.task:

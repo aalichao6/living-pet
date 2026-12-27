@@ -29,20 +29,20 @@
     display:flex; align-items:flex-start; justify-content:space-between; gap:14px;
     background:linear-gradient(to bottom, rgba(5,9,14,.55), rgba(5,9,14,0) 80%);
   }
-  .brand{display:flex; align-items:center; gap:12px; pointer-events:none}
+  .brand{display:flex; align-items:center; gap:10px; pointer-events:none; flex-shrink:0; white-space:nowrap}
   .brand .mark{
     width:38px;height:38px;border-radius:13px; display:grid;place-items:center;
     background:linear-gradient(145deg,#4d7fb8,#2a4868); box-shadow:0 6px 18px rgba(40,90,150,.4);
     font-size:20px; filter:saturate(1.1)
   }
   .brand h1{margin:0; font-size:19px; letter-spacing:.07em; font-weight:700}
-  .brand p{margin:2px 0 0; color:var(--muted); font-size:11.5px; letter-spacing:.16em}
-  .chips{display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end}
+  .brand p{margin:2px 0 0; color:var(--muted); font-size:11.5px; letter-spacing:.12em}
+  .chips{display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end}
   .chip{
     border:1px solid var(--line); background:rgba(13,22,34,.6); color:#d9e6f5;
-    border-radius:999px; padding:7px 13px; font-size:12.5px; cursor:pointer;
-    display:inline-flex; align-items:center; gap:7px; backdrop-filter:blur(10px);
-    transition:.18s border-color,.18s background,.18s color; text-decoration:none;
+    border-radius:999px; padding:6px 10px; font-size:12px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:5px; backdrop-filter:blur(10px);
+    transition:.18s border-color,.18s background,.18s color; text-decoration:none; white-space:nowrap;
   }
   .chip:hover{border-color:rgba(170,210,255,.4); background:rgba(24,38,56,.78)}
   .chip.active{color:#0b1420; background:linear-gradient(135deg,#b7d8ff,#8fc1ff); border-color:transparent; font-weight:600}
@@ -84,6 +84,7 @@
   }
   .act:hover{background:rgba(48,72,102,.65); border-color:rgba(170,210,255,.35); transform:translateY(-1px)}
   .act:active{transform:translateY(0)}
+  .act:disabled{opacity:.52;cursor:not-allowed;transform:none}
   .act.primary{background:linear-gradient(135deg,rgba(111,169,234,.35),rgba(143,193,255,.16)); border-color:rgba(143,193,255,.4)}
   .affection{display:flex; align-items:center; justify-content:space-between; font-size:11.5px; color:var(--muted); border-top:1px solid rgba(255,255,255,.07); padding-top:10px}
   .affection b{color:var(--accent-2); font-weight:600}
@@ -121,9 +122,22 @@
     position:absolute; left:50%; bottom:18px; transform:translateX(-50%);
     display:flex; flex-direction:column; align-items:center; gap:9px; max-width:min(94vw,900px);
   }
+  .cam-row{display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap}
   .seg{display:flex; background:rgba(10,16,24,.72); border:1px solid var(--line); border-radius:12px; padding:4px; gap:2px; backdrop-filter:blur(12px); box-shadow:var(--shadow)}
-  .seg button{border:0;background:transparent;color:#c9d8ea;font:inherit;font-size:12.5px;padding:7px 14px;border-radius:9px;cursor:pointer;display:flex;align-items:center;gap:6px}
+  .seg button{border:0;background:transparent;color:#c9d8ea;font:inherit;font-size:12.5px;padding:7px 14px;border-radius:9px;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap}
   .seg button.active{background:rgba(143,193,255,.16); color:#eaf4ff; box-shadow:inset 0 0 0 1px rgba(143,193,255,.25)}
+  .cam-reset{
+    border:1px solid var(--line); background:rgba(10,16,24,.72); color:#d8e7f8;
+    font:inherit; font-size:12.5px; padding:11px 14px; border-radius:12px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:6px; white-space:nowrap;
+    backdrop-filter:blur(12px); box-shadow:var(--shadow);
+    transition:.18s border-color,.18s background,.18s color,.18s transform;
+  }
+  .cam-reset:hover{color:#ffffff; border-color:rgba(170,210,255,.45); background:rgba(24,38,56,.82)}
+  .cam-reset:active{transform:translateY(1px)}
+  .cam-reset:focus-visible{outline:2px solid rgba(143,193,255,.75); outline-offset:2px}
+  .cam-reset svg{flex:none; opacity:.88; transition:transform .3s ease}
+  .cam-reset:hover svg{opacity:1; transform:rotate(-35deg)}
   .rooms{display:flex; gap:5px; flex-wrap:wrap; justify-content:center; opacity:0; pointer-events:none; transition:.2s}
   .rooms.show{opacity:1; pointer-events:auto}
   .rooms button{border:1px solid var(--line); background:rgba(10,16,24,.6); color:#b8c9dc; font:inherit; font-size:11.5px; padding:5px 10px; border-radius:999px; cursor:pointer}
@@ -204,7 +218,9 @@
     .events-panel{display:none}
     .info{left:10px; right:10px; bottom:calc(100% - 260px); width:auto; top:auto; bottom:280px}
     .cam-bar{bottom:10px}
+    .cam-row{gap:6px}
     .seg button{padding:6px 10px; font-size:12px}
+    .cam-reset{padding:10px 12px; font-size:12px}
     .top{padding:12px 12px}
     .brand h1{font-size:16px}
     .brand p{display:none}
@@ -347,9 +363,61 @@
     .chat-toggle{right:10px; bottom:76px}
     .room-chat{right:10px; left:10px; bottom:122px; width:auto; height:54vh}
   }
-[hidden]{display:none!important}.house-tea{margin-top:6px;padding-top:7px;border-top:1px solid rgba(255,255,255,.08);font-size:12px}.house-tea summary{cursor:pointer;font-weight:600;color:#e5f1ff;user-select:none;padding:2px 0}.house-tea summary:hover{color:#9cc8ff}.house-tea .actions{margin:6px 0}.house-tea small{display:block;color:#bed4e6;font-size:11px;line-height:1.4}.choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px}.choice-pill{display:flex;align-items:center;justify-content:space-between;gap:4px;border:1px solid rgba(255,255,255,.12);background:rgba(20,32,48,.55);color:#cfe0f2;border-radius:9px;padding:5px 7px;font:600 11px/1.2 ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:.15s;white-space:nowrap}.choice-pill:hover{border-color:rgba(156,200,255,.42);color:#eef7ff}.choice-pill.active{background:rgba(156,200,255,.22);border-color:rgba(156,200,255,.62);color:#f3f9ff;box-shadow:inset 0 0 0 1px rgba(156,200,255,.22)}.choice-pill.empty{opacity:.58}.choice-pill em{font-style:normal;font-size:10px;padding:1px 5px;border-radius:999px;background:rgba(255,255,255,.1);color:#d9ebff;font-variant-numeric:tabular-nums}.choice-pill.empty em{background:rgba(255,120,120,.2);color:#ffbdbd}.her-panel{max-height:calc(100vh - 118px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(156,200,255,.28) transparent}.her-panel>*{flex-shrink:0}#lockRoom{margin:2px 12px;align-self:flex-end}
+[hidden]{display:none!important}.house-tea{margin-top:6px;padding-top:7px;border-top:1px solid rgba(255,255,255,.08);font-size:12px}.house-tea summary{cursor:pointer;font-weight:600;color:#e5f1ff;user-select:none;padding:2px 0}.house-tea summary:hover{color:#9cc8ff}.house-tea .actions{margin:6px 0}.house-tea small{display:block;color:#bed4e6;font-size:11px;line-height:1.4}.choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px}.choice-pill{display:flex;align-items:center;justify-content:space-between;gap:6px;border:1px solid rgba(255,255,255,.12);background:rgba(20,32,48,.55);color:#cfe0f2;border-radius:9px;padding:5px 7px;font:600 11px/1.2 ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:.15s;white-space:nowrap}.choice-pill:hover{border-color:rgba(156,200,255,.42);color:#eef7ff}.choice-pill.active{background:rgba(156,200,255,.22);border-color:rgba(156,200,255,.62);color:#f3f9ff;box-shadow:inset 0 0 0 1px rgba(156,200,255,.22)}.choice-pill.empty{opacity:.68}.choice-pill em{font-style:normal;font-size:10px;padding:1px 5px;border-radius:999px;background:rgba(255,255,255,.16);color:#eef6ff;font-variant-numeric:tabular-nums}.choice-pill.empty em{background:rgba(255,120,120,.24);color:#ffd4d4}.her-panel{max-height:calc(100vh - 144px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(156,200,255,.28) transparent}.her-panel>*{flex-shrink:0}#lockRoom{margin:2px 12px;align-self:flex-end}
 </style>
 <link rel="stylesheet" href="./garden.css">
+<style>
+#deliZone summary{color:#ffce91;letter-spacing:.04em}
+#deliChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:9px}
+#deliChoices button{font:inherit;display:flex;align-items:center;gap:3px;padding:4px 3px;min-height:45px;border-radius:11px;background:#202d35;border:1px solid #515052;color:#fff3dc;cursor:pointer;text-align:left}
+#deliChoices i{flex:none;width:34px;aspect-ratio:1;background:url(./deli-plates.png) no-repeat;background-size:400% 200%;filter:drop-shadow(0 2px 2px #0006)}
+#deliChoices span{min-width:0;font-size:11px;line-height:1.45}
+#deliChoices em{display:block;font-size:10px;font-style:normal;color:#ffcb86}
+#deliChoices button:hover,#deliChoices button:focus-visible{border-color:#ffba83}
+#deliChoices button[aria-pressed=true]{background:#5d3228;border-color:#ffb767;box-shadow:inset 0 0 0 1px #ffc88755}
+#deliNote{color:#ffead0;margin:6px 0;line-height:1.55;min-height:3.1em}
+#deliZone{scroll-margin-block:12px}
+#deliStatus{color:#ffce91;min-height:1.4em}
+#deliZone .act{padding:6px 2px;font-size:11px}
+#deliEat,#deliResume,#deliSeat{grid-column:1/-1}
+#deliEat[hidden],#deliResume[hidden]{display:none}
+#deliZone button:disabled{opacity:.58;cursor:default}
+@media(min-width:761px) and (max-width:1420px){.top .chips{gap:4px}.top .chip{font-size:11.5px;padding:6px 8px}.top .chip.mode button{padding:2px 5px}}
+#bakeryZone[open]{padding-top:10px}
+#bakeryZone summary{color:#ffda9a;letter-spacing:.04em}
+#shopChoiceGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:9px}
+#shopChoiceGrid button{justify-content:flex-start;gap:4px;text-align:left;padding:4px 3px;min-height:44px;background:#182c35;border:1px solid #41606a;color:#fff1d9;opacity:1}
+#shopChoiceGrid button i{width:34px;aspect-ratio:1;flex:none;background:url('./patisserie.png?v=2') no-repeat;background-size:400% 400%;filter:drop-shadow(0 2px 2px #0005)}
+#shopChoiceGrid button span{min-width:0;font-size:11px;white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+#shopChoiceGrid button em{display:block;font-size:10px;letter-spacing:0;color:#ffd08c;background:none;padding:0}
+#shopChoiceGrid button.empty em{color:#f8af9b}
+#shopChoiceGrid button:hover,#shopChoiceGrid button:focus-visible{border-color:#f5bd80}
+#shopChoiceGrid button.active{background:#23534e;border-color:#ffc980;box-shadow:inset 0 0 0 1px #ffd29355}
+#shopNote{color:#ffead0;margin:7px 1px;line-height:1.55}
+#bakeryZone .act{padding:6px 2px;font-size:11px}
+#btnEatDessert{grid-column:1/-1}
+@media (max-width:420px){#shopChoiceGrid button i{width:29px}}
+#christmasZone[open]{padding-top:9px}
+#christmasZone summary{color:#ffd891;letter-spacing:.04em}
+.xmas-card{margin-top:8px;padding:8px 9px;border-radius:11px;background:linear-gradient(155deg,rgba(24,39,52,.72),rgba(17,28,38,.58));border:1px solid rgba(255,213,145,.22)}
+.xmas-card+.xmas-card{margin-top:7px}
+.xmas-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px}
+.xmas-title{font-size:11.5px;font-weight:600;color:#fff0d4;letter-spacing:.02em}
+.xmas-badge{font-size:10px;line-height:1.25;padding:2px 7px;border-radius:999px;background:rgba(255,213,145,.16);border:1px solid rgba(255,213,145,.34);color:#ffe4ae;white-space:nowrap}
+.xmas-badge.off{background:rgba(157,176,200,.14);border-color:rgba(157,176,200,.24);color:#a9bdd3}
+.xmas-badge.playing{background:rgba(143,224,192,.18);border-color:rgba(143,224,192,.44);color:#c9f7e5}
+.xmas-modes,.xmas-melodies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:6px}
+.xmas-modes .choice-pill,.xmas-melodies .choice-pill{justify-content:center;padding:5px 3px;font-size:10.5px}
+.xmas-modes .choice-pill.active,.xmas-melodies .choice-pill.active{background:rgba(255,213,145,.22);border-color:rgba(255,213,145,.62);color:#fff4dc;box-shadow:inset 0 0 0 1px rgba(255,213,145,.22)}
+#christmasZone .actions{margin:0;gap:6px}
+#christmasZone .xmas-globe-actions{grid-template-columns:1.55fr 1fr}
+#christmasZone .act{padding:6px 4px;font-size:11px;white-space:nowrap}
+#christmasZone .act.gold{background:linear-gradient(135deg,rgba(255,208,128,.28),rgba(255,228,176,.12));border-color:rgba(255,213,145,.42);color:#fff2d6}
+#christmasZone .act.gold:hover{background:linear-gradient(135deg,rgba(255,208,128,.40),rgba(255,228,176,.20));border-color:rgba(255,222,162,.62)}
+#christmasZone .act.focus-btn{grid-column:1/-1;background:rgba(22,38,54,.62)}
+#christmasNote{margin-top:6px;color:#e6d9be}
+.info .row{flex-wrap:wrap}
+</style>
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -365,6 +433,8 @@
     </div>
     <div class="chips">
       <button class="chip" id="gardenChip" type="button" aria-pressed="false" aria-label="进入菜园" title="进入屋后菜园">🌱 进入菜园</button>
+      <button class="chip" id="deliChip" type="button" title="去暖潮熟食店看看">🍜 熟食店</button>
+      <button class="chip" id="bakeryChip" type="button" aria-label="看看海风甜品店" title="将视角切到海风甜品店">🍰 甜品店</button>
       <button class="chip" id="qqChip" type="button"><span class="dot"></span><span id="qqText">解锁房间</span></button>
       <span class="chip mode" id="modeChip"><button data-mode="webm" class="on">立绘</button><button data-mode="3d">3D</button></span>
       <button class="chip" id="modelQualityChip" type="button" aria-pressed="false" title="3D 模型画质：标准 6.7 MB；高画质加载 58.9 MB 原始模型，首次较慢"><span class="dot"></span><span>画质</span><span id="modelQualityState">标准</span></button>
@@ -417,6 +487,7 @@
         <button class="choice-pill" type="button" data-snack-pick="rabbit"><span>大白兔奶糖</span><em id="stock-rabbit">6</em></button>
         <button class="choice-pill" type="button" data-snack-pick="seaweed" title="脆脆的"><span>海苔 · 脆</span><em id="stock-seaweed">6</em></button>
         <button class="choice-pill" type="button" data-snack-pick="pudding" title="凉的"><span>布丁 · 凉</span><em id="stock-pudding">6</em></button>
+        <button class="choice-pill" type="button" data-snack-pick="strawberry_crepe" style="grid-column:1/-1"><span>草莓千层</span><em id="stock-strawberry_crepe">3</em></button>
       </div>
       <div class="actions">
         <button class="act" id="btnGiveSnack" data-act="give_snack_pick">递小鱼干给她</button><button class="act" id="btnTakeSnack" data-act="take_snack_pick">她去拿小鱼干吃</button>
@@ -424,18 +495,81 @@
       </div>
       <small id="snackState"></small>
     </details>
+    <details class="house-tea" id="bakeryZone"><summary>海风甜品店 · <span id="shopCoinsSummary">0</span> 金币</summary>
+      <div class="choice-grid" id="shopChoiceGrid" role="group" aria-label="选择现做餐点">
+      </div>
+      <small id="shopNote" aria-live="polite"></small>
+      <div class="actions">
+        <button class="act" id="btnHerBuyDessert" data-act="her_buy_dessert">她去店里买来吃</button>
+        <button class="act" id="btnOwnerBuyDessert" data-act="owner_buy_dessert_pick">我请她吃</button>
+        <button class="act" id="btnEatDessert" data-act="eat_dessert_pick" style="display:none">拿盒里的吃</button>
+        <button class="act" id="btnFocusBakery" type="button">看店外</button>
+        <button class="act" id="btnInsideBakery" type="button">进店看看</button>
+      </div>
+      <small id="shopState">菜园金币：— · 现做餐点需用菜园金币购买</small>
+    </details>
+    <details class="house-tea" id="deliZone">
+      <summary>暖潮熟食店 · <span id="deliCoins">0</span> 金币</summary>
+      <div id="deliChoices" role="group" aria-label="熟食菜单"></div>
+      <small id="deliNote" aria-live="polite"></small>
+      <small id="deliStatus" aria-live="polite"></small>
+      <div class="actions">
+        <button type="button" class="act" id="deliBuy">她去买</button>
+        <button type="button" class="act" id="deliTreat">我请她吃</button>
+        <button type="button" class="act" id="deliEat" hidden>吃餐盒里的</button>
+        <button type="button" class="act" id="deliResume" hidden>接着吃</button>
+        <button type="button" class="act" id="deliOutside">看店外</button>
+        <button type="button" class="act" id="deliInside">进店看看</button>
+        <button type="button" class="act" id="deliSeat">看窗边餐位</button>
+      </div>
+    </details>
     <details class="house-tea" id="wardrobeZone"><summary>衣柜换装</summary>
       <div class="choice-grid" role="group" aria-label="选择衣柜衣服">
         <button class="choice-pill" type="button" data-outfit-pick="default"><span>蓝白女仆裙</span><em id="outfit-tag-default">原版</em></button>
         <button class="choice-pill" type="button" data-outfit-pick="claude_hoodie"><span>小黄花卫衣</span><em id="outfit-tag-claude_hoodie">衣柜里</em></button>
         <button class="choice-pill" type="button" data-outfit-pick="snow_whale"><span>雪落鲸背</span><em id="outfit-tag-snow_whale">衣柜里</em></button>
-        <button class="choice-pill active" type="button" data-outfit-pick="song_whale"><span>百褶藏鲸</span><em id="outfit-tag-song_whale">汉服</em></button>
+        <button class="choice-pill" type="button" data-outfit-pick="song_whale"><span>百褶藏鲸</span><em id="outfit-tag-song_whale">衣柜里</em></button>
+        <button class="choice-pill" type="button" data-outfit-pick="xmas_cloak"><span>糖霜小鲸</span><em id="outfit-tag-xmas_cloak">衣柜里</em></button>
+        <button class="choice-pill active" type="button" data-outfit-pick="fluff_whale"><span>雪绒鲸</span><em id="outfit-tag-fluff_whale">衣柜里</em></button>
       </div>
       <div class="actions">
         <button class="act" id="btnGoChangeOutfit" data-act="change_outfit_pick">她去衣柜换这身</button>
         <button class="act" id="btnSwitchOutfit" data-act="switch_outfit_pick">直接换上</button>
       </div>
-      <small id="wardrobeState">当前穿着：蓝白女仆裙 · 衣柜共 4 套</small>
+      <small id="wardrobeState">当前穿着：蓝白女仆裙 · 衣柜共 6 套</small>
+    </details>
+    <details class="house-tea" id="christmasZone"><summary>✨ 圣诞礼物</summary>
+      <div class="xmas-card">
+        <div class="xmas-head">
+          <span class="xmas-title">客厅迷你圣诞树</span>
+          <span class="xmas-badge" id="xmasTreeBadge">星光闪烁</span>
+        </div>
+        <div class="xmas-modes" role="group" aria-label="迷你圣诞树灯光模式">
+          <button class="choice-pill active" type="button" data-tree-mode="twinkle" aria-pressed="true">星光闪烁</button>
+          <button class="choice-pill" type="button" data-tree-mode="steady" aria-pressed="false">暖光常亮</button>
+          <button class="choice-pill" type="button" data-tree-mode="off" aria-pressed="false">关灯</button>
+        </div>
+        <div class="actions">
+          <button class="act focus-btn" id="btnFocusTree" type="button">凑近看树</button>
+        </div>
+      </div>
+      <div class="xmas-card">
+        <div class="xmas-head">
+          <span class="xmas-title">书桌鲸鱼雪花水晶球</span>
+          <span class="xmas-badge off" id="xmasGlobeBadge">安静摆着</span>
+        </div>
+        <div class="xmas-melodies" role="group" aria-label="选择八音盒曲目">
+          <button class="choice-pill active" type="button" data-globe-melody="silent_night" aria-pressed="true">平安夜</button>
+          <button class="choice-pill" type="button" data-globe-melody="merry_christmas" aria-pressed="false">圣诞快乐</button>
+          <button class="choice-pill" type="button" data-globe-melody="jingle_bells" aria-pressed="false">铃儿响叮当</button>
+        </div>
+        <div class="actions xmas-globe-actions">
+          <button class="act gold" id="btnGlobePlay" type="button">摇雪花·放八音盒</button>
+          <button class="act" id="btnGlobeStop" type="button">停下来</button>
+          <button class="act focus-btn" id="btnFocusGlobe" type="button">凑近看水晶球</button>
+        </div>
+      </div>
+      <small id="christmasNote">送给小宠的 2026 圣诞礼物</small>
     </details>
     <details class="house-tea" id="windowZone"><summary>窗边与暖灯</summary>
       <div class="actions">
@@ -476,10 +610,16 @@
   </aside>
 
   <div class="cam-bar">
-    <div class="seg" id="cams">
-      <button data-cam="overview" class="active">俯瞰</button>
-      <button data-cam="first">走进去</button>
-      <button data-cam="eyes">她的视角</button>
+    <div class="cam-row">
+      <div class="seg" id="cams">
+        <button data-cam="overview" class="active">俯瞰</button>
+        <button data-cam="first">走进去</button>
+        <button data-cam="eyes">她的视角</button>
+      </div>
+      <button class="cam-reset" id="resetViewBtn" type="button" title="回到初始俯瞰视角（也可以双击画面复位）" aria-label="回到初始视角">
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3.2 7.5A4.8 4.8 0 1 1 4.8 11.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M1.8 4.7v3.1h3.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>回到初始视角</span>
+      </button>
     </div>
     <div class="rooms" id="rooms"></div>
   </div>
@@ -525,6 +665,10 @@
     <div class="row">
       <button id="infoGo">让她去这里</button>
       <button id="infoWardrobeSwap" style="display:none">去衣柜换另一套</button>
+      <button id="infoOpenDeli" style="display:none">看熟食菜单</button>
+      <button id="infoOpenBakery" style="display:none">去买甜品</button>
+      <button id="infoGiftAction" style="display:none">摇雪花·放八音盒</button>
+      <button id="infoGiftFocus" style="display:none">凑近看看</button>
       <button class="ghost" id="infoClose">知道了</button>
     </div>
   </div>
@@ -547,6 +691,6 @@
 </div>
 
 <script src="./boot-errors.js"></script>
-<script type="module" src="./app.js"></script>
+<script type="module" src="./app.js?v=20261227-walk"></script>
 </body>
 </html>

@@ -1,3 +1,5 @@
+import {coastalLight} from './coastal-light.js';
+import {coastalRoof} from './coastal-craft.js';
 import {furniture as F, pickTargets} from './home-layout.js';
 import { furnishYue } from './sea-window.js';
 // living-pet Room 大平层 —— 表现层几何。
@@ -556,6 +558,8 @@ export function createWorld(renderer, { quality = 'balanced' } = {}) {
     roomCenters: {},
     ceiling: null,
     roof: null,
+    shopCeiling: null,
+    shopRoof: null,
     roofShingleMats: [],
     roofFrameMats: [],
     roofMode: 'opaque',
@@ -583,15 +587,19 @@ export function createWorld(renderer, { quality = 'balanced' } = {}) {
   buildFoyer(world, M);
   buildSky(world, M, renderer);
   buildLights(world, M);
+  world.lightCycle = coastalLight(world,renderer);
   buildLabels(world, M);
 
   world.setCeilingVisible = (visible) => {
     if (world.ceiling) world.ceiling.visible = visible;
+    if (world.deliCeiling) world.deliCeiling.visible = visible;
+    if (world.shopCeiling) world.shopCeiling.visible = visible;
   };
   world.setRoofMode = (mode) => {
     const next = mode === 'translucent' ? 'translucent' : 'opaque';
+    if (world.roofMode === next) return;
     world.roofMode = next;
-    if (!world.roof) return;
+    world.lightCycle.refreshRoof();
     const isTrans = next === 'translucent';
     for (const m of world.roofShingleMats) {
       m.transparent = isTrans;
@@ -605,12 +613,22 @@ export function createWorld(renderer, { quality = 'balanced' } = {}) {
       m.depthWrite = !isTrans;
       m.needsUpdate = true;
     }
-    world.roof.traverse((obj) => {
-      if (obj.isMesh) obj.renderOrder = isTrans ? 12 : 0;
-    });
+    for (const roofObj of [world.roof, world.shopRoof, world.deliRoof]) {
+      if (!roofObj) continue;
+      roofObj.traverse((obj) => {
+        if (obj.isMesh) obj.renderOrder = isTrans ? 12 : 0;
+      });
+    }
   };
   world.setRoofVisible = (visible) => {
+    if (world.deliRoof) world.deliRoof.visible = Boolean(visible);
     if (world.roof) world.roof.visible = Boolean(visible);
+    if (world.shopRoof) world.shopRoof.visible = Boolean(visible);
+    world.lightCycle.refreshRoof();
+  };
+  world.setShopRoofVisible = (visible) => {
+    if (world.shopRoof) world.shopRoof.visible = Boolean(visible);
+    world.lightCycle.refreshRoof();
   };
   world.setOutfit = (outfitId = 'default') => {
     const wearingHoodie = outfitId === 'claude_hoodie';
@@ -621,7 +639,9 @@ export function createWorld(renderer, { quality = 'balanced' } = {}) {
         default: '蓝白女仆裙',
         claude_hoodie: '小黄花卫衣套',
         snow_whale: '冬装「雪落鲸背」',
-        song_whale: '宋制汉服「春和景明-百褶藏鲸」'
+        song_whale: '宋制汉服「春和景明-百褶藏鲸」',
+        xmas_cloak: '圣诞装「糖霜小鲸」',
+        fluff_whale: '针织毛衣「雪绒鲸」'
       };
       const hanging = Object.entries(names).filter(([k]) => k !== outfitId).map(([, v]) => v);
       world.wardrobeHotspot.sub = `柜门没关严，里面挂着${hanging.join('、')}`;
@@ -633,7 +653,7 @@ export function createWorld(renderer, { quality = 'balanced' } = {}) {
   world.updateCutaway = (cameraPos, focus, enabled = true) => {
     for (const w of world.walls) {
       let blocked = false;
-      if (enabled) {
+      if (enabled && (!world.roof?.visible || world.roofMode==='translucent')) {
         if (w.axis === 'x') {
           blocked = (cameraPos.z - w.fixed) * (focus.z - w.fixed) < 0
             && focus.x > w.from - 0.05 && focus.x < w.to + 0.05;
@@ -643,9 +663,11 @@ export function createWorld(renderer, { quality = 'balanced' } = {}) {
         }
       }
       if (blocked) {
+        if (w.mesh.castShadow) renderer.shadowMap.needsUpdate=true;
         w.mesh.material = M.wallGhost;
         w.mesh.castShadow = false;
       } else {
+        if (!w.mesh.castShadow) renderer.shadowMap.needsUpdate=true;
         w.mesh.material = w.material;
         w.mesh.castShadow = true;
       }
@@ -746,7 +768,7 @@ function buildShell(world, M, textures) {
   };
 
   // 外墙
-  wallX(0, 0, W, [
+  wallX(0, T/2, W-T/2, [
     { from: 1.2, to: 2.8, sill: 0.95, head: 2.25, type: 'window' },
     { from: 10.2, to: 11.9, sill: 1.55, head: 2.35, type: 'window' }
   ]);
@@ -756,11 +778,11 @@ function buildShell(world, M, textures) {
   wallX(7.6, 8.4, 10.8, [{ from: 9.2, to: 10.0, sill: 1.05, head: 2.2, type: 'window' }]);
   // 阳台推拉门（整面玻璃）
   addSlider(world, M, 4.8, 7.8, 7.6);
-  wallZ(0, 0, 7.6, [
+  wallZ(0, -T/2, 7.6, [
     { from: 3.27, to: 4.67, sill: 0.9, head: 2.35, type: 'window' },
     { from: 5.8, to: 6.7, sill: 0, head: 2.1, type: 'door' }
   ]);
-  wallZ(13.2, 0, 8.2, [
+  wallZ(13.2, -T/2, 8.2, [
     { from: 1.0, to: 3.0, sill: 0.75, head: 2.35, type: 'window' },
     { from: 6.2, to: 7.2, sill: 2.04, head: 2.48, type: 'windowFrost' }
   ]);
@@ -794,150 +816,8 @@ function buildShell(world, M, textures) {
   threshold.receiveShadow = true;
 }
 
-function roofShingleTexture() {
-  return canvasTex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#4f6678';
-    ctx.fillRect(0, 0, w, h);
-    const rows = 8;
-    const cols = 4;
-    const rh = h / rows;
-    const cw = w / cols;
-    for (let r = 0; r < rows; r++) {
-      const offset = (r % 2) * (cw * 0.5);
-      for (let c = -1; c <= cols; c++) {
-        const x = c * cw + offset;
-        const y = r * rh;
-        const shade = (rnd() - 0.5) * 14;
-        ctx.fillStyle = `rgb(${78 + shade}, ${101 + shade}, ${119 + shade})`;
-        ctx.fillRect(x + 1, y + 1, cw - 2, rh - 2);
-        ctx.fillStyle = 'rgba(20, 30, 42, 0.28)';
-        ctx.fillRect(x, y + rh - 3, cw, 3);
-      }
-    }
-  }, { repeat: [7, 3.2] });
-}
-
-function buildRoof(world, M) {
-  const group = new THREE.Group();
-  group.name = 'house-sloped-roof';
-
-  const shingleTex = roofShingleTexture();
-  const shingleMat = new THREE.MeshStandardMaterial({
-    map: shingleTex,
-    roughness: 0.84,
-    metalness: 0.04,
-    side: THREE.DoubleSide
-  });
-  const gableMat = new THREE.MeshStandardMaterial({
-    color: 0xe4dacb,
-    roughness: 0.94,
-    side: THREE.DoubleSide
-  });
-  const timberMat = new THREE.MeshStandardMaterial({
-    color: 0x8c623d,
-    roughness: 0.74,
-    side: THREE.DoubleSide
-  });
-
-  // 支持可选外部屋顶贴图 ./assets/roof_layer.png（存在时自动替换瓦面纹理）
-  if (typeof fetch === 'function') {
-    fetch('./assets/roof_layer.png', { method: 'HEAD' }).then((res) => {
-      if (!res.ok) return;
-      const ctype = res.headers.get('content-type') || '';
-      if (!ctype.startsWith('image/')) return;
-      new THREE.TextureLoader().load('./assets/roof_layer.png', (customTex) => {
-        customTex.colorSpace = THREE.SRGBColorSpace;
-        customTex.wrapS = THREE.RepeatWrapping;
-        customTex.wrapT = THREE.RepeatWrapping;
-        shingleMat.map = customTex;
-        shingleMat.needsUpdate = true;
-      });
-    }).catch(() => {});
-  }
-
-  world.roofShingleMats.push(shingleMat, gableMat);
-  world.roofFrameMats.push(timberMat);
-
-  const xMin = -0.36, xMax = W + 0.36;
-  const spanX = xMax - xMin;
-  const centerX = (xMin + xMax) / 2;
-  const zNorth = -0.38, zSouth = 8.58;
-  const zRidge = (zNorth + zSouth) / 2;
-  const halfRun = (zSouth - zNorth) / 2;
-  const ridgeRise = 1.72;
-  const slopeLen = Math.hypot(halfRun, ridgeRise);
-  const pitch = Math.atan2(ridgeRise, halfRun);
-  const thick = 0.09;
-
-  // 右手坐标系绕 +X 旋转：-pitch 使北坡从 zNorth(低) 升至 zRidge(高)；+pitch 使南坡从 zRidge(高) 降至 zSouth(低)
-  const slopeGeo = new THREE.BoxGeometry(spanX, thick, slopeLen);
-  const northSlope = new THREE.Mesh(slopeGeo, shingleMat);
-  northSlope.position.set(centerX, H + ridgeRise / 2, (zNorth + zRidge) / 2);
-  northSlope.rotation.x = -pitch;
-  group.add(northSlope);
-
-  const southSlope = new THREE.Mesh(slopeGeo, shingleMat);
-  southSlope.position.set(centerX, H + ridgeRise / 2, (zRidge + zSouth) / 2);
-  southSlope.rotation.x = pitch;
-  group.add(southSlope);
-
-  // 东西两侧山墙三角封板
-  const gableShape = new THREE.Shape();
-  gableShape.moveTo(zNorth + 0.38, 0);
-  gableShape.lineTo(zSouth - 0.38, 0);
-  gableShape.lineTo(zRidge, ridgeRise - 0.03);
-  gableShape.closePath();
-  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: T, bevelEnabled: false });
-  gableGeo.rotateY(-Math.PI / 2);
-
-  const westGable = new THREE.Mesh(gableGeo, gableMat);
-  westGable.position.set(T / 2, H, 0);
-  group.add(westGable);
-
-  const eastGable = new THREE.Mesh(gableGeo, gableMat);
-  eastGable.position.set(W + T / 2, H, 0);
-  group.add(eastGable);
-
-  // 屋脊主木梁 + 南北封檐板 + 椽条结构骨架（30% 透视模式下清晰呈现屋顶轮廓）
-  const ridgeBeam = new THREE.Mesh(new THREE.BoxGeometry(spanX + 0.08, 0.14, 0.16), timberMat);
-  ridgeBeam.position.set(centerX, H + ridgeRise + 0.03, zRidge);
-  group.add(ridgeBeam);
-
-  for (const zEave of [zNorth, zSouth]) {
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(spanX, 0.12, 0.06), timberMat);
-    fascia.position.set(centerX, H - 0.02, zEave);
-    group.add(fascia);
-  }
-
-  const rafterGeo = new THREE.BoxGeometry(0.07, 0.08, slopeLen - 0.04);
-  for (let x = 0.2; x <= W + 0.01; x += 2.16) {
-    const rN = new THREE.Mesh(rafterGeo, timberMat);
-    rN.position.set(x, H + ridgeRise / 2 - 0.05, (zNorth + zRidge) / 2);
-    rN.rotation.x = -pitch;
-    group.add(rN);
-
-    const rS = new THREE.Mesh(rafterGeo, timberMat);
-    rS.position.set(x, H + ridgeRise / 2 - 0.05, (zRidge + zSouth) / 2);
-    rS.rotation.x = pitch;
-    group.add(rS);
-  }
-
-  // 海景阳台木格栅挑檐（z: 8.66 -> 9.06, x: 0 -> 8.2）
-  for (let z = 8.66; z <= 9.06; z += 0.18) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.04, 0.06), timberMat);
-    slat.position.set(4.1, H - 0.04, z);
-    group.add(slat);
-  }
-
-  group.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.castShadow = false;
-      obj.receiveShadow = true;
-    }
-  });
-
-  world.root.add(group);
-  world.roof = group;
+function buildRoof(world) {
+  world.roof=coastalRoof(world,{x:W/2,z:4.1,width:W,depth:8.2,height:H});
 }
 
 function addOpeningX(world, M, z, h) {
@@ -1612,7 +1492,7 @@ function buildBedroom(world, M, textures) {
 
   addHotspot(world, 11.4, 1.32, 0.6, { title: '床', sub: '被子有点皱，鲸鱼玩偶在左边，床头放着半杯水', room: 'her_room', spot: 'bed', label: '床上' });
   addHotspot(world, 9.5, 3.15, 0.45, { title: '书桌', sub: '屏幕还亮着，杯子里剩半杯凉茶', room: 'her_room', spot: 'desk', label: '书桌前' });
-  const wardrobeHs = { title: '衣柜', sub: '柜门没关严，里面挂着小黄花卫衣套与冬装「雪落鲸背（冬夜暖光）」', room: 'her_room', spot: 'wardrobe', label: '衣柜前' };
+  const wardrobeHs = { title: '衣柜', sub: '柜门没关严，里面挂着小黄花卫衣套、冬装「雪落鲸背」、宋制汉服「春和景明-百褶藏鲸」、圣诞装「糖霜小鲸」与针织毛衣「雪绒鲸」', room: 'her_room', spot: 'wardrobe', label: '衣柜前' };
   world.wardrobeHotspot = wardrobeHs;
   addHotspot(world, 12.1, 3.4, 0.4, wardrobeHs);
   addHotspot(world, 12.55, 2.75, 0.4, { title: '窗边', sub: '能看见海，窗台上有一小盆多肉', room: 'her_room', spot: 'window', label: '窗边' });
@@ -1940,14 +1820,6 @@ function buildLights(world, M) {
   sun.target.position.set(6.4, 0, 4.4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(world.quality === 'low' ? 1024 : 2048, world.quality === 'low' ? 1024 : 2048);
-  sun.shadow.camera.left = -14;
-  sun.shadow.camera.right = 14;
-  sun.shadow.camera.top = 15;
-  sun.shadow.camera.bottom = -15;
-  sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 45;
-  sun.shadow.bias = -0.00035;
-  sun.shadow.normalBias = 0.03;
   scene.add(sun);
   scene.add(sun.target);
   world.sun = sun;
@@ -2046,48 +1918,13 @@ function updateEnvironment(world, { hour = 14, lamp = true, asleep = false, kind
     shadowDirty = true;
   }
 
-  // 太阳方向：6 点东、12 点南、18 点西
-  const t = (h - 6) / 12;
-  const ang = t * Math.PI;
-  const elev = Math.sin(Math.max(0.02, Math.min(1, t)) * Math.PI);
-  const sx = Math.cos(ang) * 18;
-  const sy = 3 + elev * 14;
-  const sz = 13;
-  world.sun.position.set(sx, Math.max(2.5, sy), sz);
-  if (night) {
-    world.sun.color.set(0x9cc0ff);
-    world.sun.intensity = 0.18;
-    world.hemi.color.set(0x6f8fb8);
-    world.hemi.groundColor.set(0x2a3038);
-    world.hemi.intensity = 0.16;
-    world.scene.fog.color.set(0x0c1828);
-    world.scene.background = null;
-  } else if (dawn) {
-    world.sun.color.set(0xffc79a);
-    world.sun.intensity = 1.15;
-    world.hemi.color.set(0xc8c4d8);
-    world.hemi.groundColor.set(0x7a6a58);
-    world.hemi.intensity = 0.34;
-    world.scene.fog.color.set(0xcbb7b0);
-  } else if (dusk) {
-    world.sun.color.set(0xffb187);
-    world.sun.intensity = 1.25;
-    world.hemi.color.set(0xc7b8c0);
-    world.hemi.groundColor.set(0x6f5e50);
-    world.hemi.intensity = 0.32;
-    world.scene.fog.color.set(0xc9a99a);
-  } else {
-    world.sun.color.set(0xfff2dd);
-    world.sun.intensity = 2.45;
-    world.hemi.color.set(0xbcd7f0);
-    world.hemi.groundColor.set(0x8a7a66);
-    world.hemi.intensity = 0.42;
-    world.scene.fog.color.set(0xa8c0d2);
-  }
-  world.sun.castShadow = !night && world.quality !== 'low';
+  shadowDirty = world.lightCycle.setTime(h,lamp && !asleep) || shadowDirty;
+  if (night) world.scene.background = null;
 
   // 让灯罩和照明在日光下也能随开关清楚变化。
   const indoor = lamp && !asleep ? (night ? 1 : day ? 0.68 : 0.78) : 0;
+  if(world.loftGlass)world.loftGlass.emissiveIntensity=indoor*(night?.86:day?0:.46);
+  if(world.bakeryGlass)world.bakeryGlass.emissiveIntensity=night?.75:day?0:.36;
   for (const light of world.lamps) {
     light.intensity = (light.userData.baseIntensity || 0) * indoor;
   }

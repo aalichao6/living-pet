@@ -21,12 +21,25 @@ class HouseRoutes:
         if not self.store.authorized(request.cookies.get("jingjing_room_session","")):
             return web.json_response((await self.house.sample())["home"])
         r=await self.house.step()
-        h=dict(r["home"],unlocked=True)
+        h=dict(r["home"],unlocked=True,watch=True)
         # Public event board displays actions; it never renders private chat text onto the walls.
         now=h["now"]
         latest=self.house.log.search(limit=5,include_chat=False)
         h["events"]=[dict(text=e["actor"]+" · "+e["text"][:90],ago=max(0,(now-int(time.mktime(time.strptime(e["time"],"%Y-%m-%d %H:%M:%S"))*1000))//60000)) for e in reversed(latest)]
         return web.json_response(h)
+    async def v3_changes(self,request):
+        # No polling the engine or touching the log. Recheck the session on return.
+        self.require(request)
+        house=self.house
+        if not house or house.closing:raise web.HTTPServiceUnavailable()
+        after=request.query.get("after","")
+        if not re.fullmatch(r"[0-9]{1,18}",after):raise web.HTTPBadRequest()
+        if house.revision==int(after):
+            try:await asyncio.wait_for(house.changed.wait(),16)
+            except asyncio.TimeoutError:pass
+        if house.closing:raise web.HTTPServiceUnavailable()
+        self.require(request)
+        return web.json_response({"revision":house.revision})
     async def v3_garden(self,request):
         if not self.store.authorized(request.cookies.get("jingjing_room_session","")):
             return web.json_response({"ok":True,"garden":(await self.house.sample())["garden"]})

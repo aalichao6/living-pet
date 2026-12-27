@@ -15,7 +15,24 @@ import aiohttp
 from aiohttp import web
 from .life import RELEASE
 
-EDGE=Path(r"./home/ Files (x86)\Microsoft\Edge\Application\msedge.exe")
+def _detect_edge() -> Path:
+    candidates = [
+        os.environ.get("LIVING_PET_EDGE_BIN", ""),
+        os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("ProgramFiles", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        shutil.which("msedge") or "",
+        shutil.which("microsoft-edge") or "",
+        shutil.which("chromium") or "",
+        shutil.which("google-chrome") or "",
+    ]
+    for item in candidates:
+        if item and Path(item).is_file():
+            return Path(item)
+    return Path("msedge")
+
+
+EDGE = _detect_edge()
 async def describe_frame(provider,frame,question,persona):
     prompt="这是你家里此刻的一张画面。只从画面描述确实看见的东西，遮挡或看不清的直接说明。"
     result=await asyncio.wait_for(provider.text_chat(prompt=prompt+"\n"+question[:240],
@@ -37,7 +54,7 @@ async def render(home,garden,view,*,public=None,normal=False,prepare=None,width=
     site_dir=(public or RELEASE/"public").resolve()
     temp=(RELEASE/"tmp").resolve()
     profile=Path(tempfile.mkdtemp(prefix="room-view-",dir=temp)).resolve()
-    if profile.parent!=temp:raise RuntimeError("取景目录超出 F 盘临时区")
+    if profile.parent!=temp:raise RuntimeError("取景目录超出临时区")
     token=secrets.token_urlsafe(24)
     @web.middleware
     async def readonly(request,handler):

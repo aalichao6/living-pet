@@ -120,7 +120,7 @@ async def respond(context,conv,turns,message,activity_name):
                   "working":"正在工作区做东西","letter":"正在写信","idle":"在屋里自由活动"}
     mem=memory_parts(memory)
     room_intro=("你和同一个主人正在海底观景屋私聊。近期QQ和房间对话带有来源标记。"
-                "旧对话只用于接话。本入口只聊天。当前活动："+descriptions[activity_name]+"。")
+                "旧对话只用于接话。本入口只聊天。当前活动："+descriptions.get(activity_name,"在屋里自由活动")+"。")
     prompt="\n\n".join(part for part in (
         mem["front_pins"],persona["prompt"],mem["dynamic_pins"],room_intro,mem["tail"]) if part)
     reply=await provider.text_chat(prompt=message,contexts=contexts(history(conv),turns),

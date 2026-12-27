@@ -1,8 +1,4 @@
-"""Small anonymous Bilibili text reader. No login or account operations.
-
-Only public metadata, subtitles and comments are requested. A subtitle's signed
-asset URL is used transiently and is never retained in the cache or returned.
-"""
+"""B 站公开资料与已绑定账号的互动。身份仅随对应的 API 请求发送。"""
 from __future__ import annotations
 
 from data.plugins._pet_config import BINS, BUDGET_GUARD, IDS, ONEBOT_MIRROR, PATHS, Path, RAW_CFG, SANDBOX
@@ -57,10 +53,6 @@ def _cookie_data() -> dict:
         return {}
 
 
-def _csrf_token() -> str:
-    """写操作（评论、回复）要 bili_jct；没有就是没授权，一定要提前认出来。"""
-    value = _cookie_data().get('bili_jct')
-    return value if isinstance(value, str) else ''
 BLOCKED_CODES = {-101, -111, -352, -412, -509, -799}
 
 
@@ -165,9 +157,6 @@ class PublicClient:
             raise PublicUnavailable('public_url_not_allowed')
         if self._session is None or self._session.closed:
             head = dict(HEADERS)
-            cookie = _cookie_header()
-            if cookie:
-                head['Cookie'] = cookie
             self._session = aiohttp.ClientSession(
                 headers=head, cookie_jar=aiohttp.DummyCookieJar(),
                 timeout=aiohttp.ClientTimeout(total=10), trust_env=False)
@@ -181,9 +170,15 @@ class PublicClient:
                 left = deadline - asyncio.get_running_loop().time()
                 if left <= 0:
                     raise asyncio.TimeoutError()
+                headers = {}
+                if not subtitle and urlsplit(url).hostname == 'api.bilibili.com':
+                    cookie = _cookie_header()
+                    if cookie:
+                        headers['Cookie'] = cookie
+                    if '/search/' in url:
+                        headers['Referer'] = 'https://search.bilibili.com/'
                 async with self._session.get(url, allow_redirects=False,
-                                             headers=({'Referer': 'https://search.bilibili.com/'}
-                                                      if '/search/' in url else None),
+                                             headers=headers,
                                              timeout=aiohttp.ClientTimeout(total=left)) as response:
                     status = response.status
                     if status in (301, 302, 303, 307, 308):
@@ -595,9 +590,6 @@ class PublicClient:
             raise PublicUnavailable('public_url_not_allowed')
         if self._session is None or self._session.closed:
             head = dict(HEADERS)
-            cookie = _cookie_header()
-            if cookie:
-                head['Cookie'] = cookie
             self._session = aiohttp.ClientSession(
                 headers=head, cookie_jar=aiohttp.DummyCookieJar(),
                 timeout=aiohttp.ClientTimeout(total=15), trust_env=False)
@@ -627,24 +619,34 @@ class PublicClient:
     # 2026-11-08：主人给了评论权限。评论是拿他的号说话，比读重一档，
     # 所以这里是「能不能发」的最底层：没有 bili_jct 就一步不动。
     # ------------------------------------------------------------------
-    def can_comment(self):
-        return bool(_csrf_token())
+    def _writing_account(self):
+        # Reuse the local identity binding of direct messages. No network probe.
+        from .owner_contact import load_binding, _local_account
+        binding = load_binding(self.cache_dir.parent)
+        cookies = _cookie_data()
+        if not binding:
+            return None, 'binding_missing'
+        reason = _local_account(binding, cookies)
+        if not reason and not all(isinstance(cookies.get(k), str) and cookies[k].strip()
+                                  for k in ('SESSDATA','bili_jct')):
+            reason = 'credential_missing'
+        return (None, reason) if reason else (cookies, '')
 
-    async def _post_form(self, path, data):
+    def can_comment(self):
+        return self._writing_account()[0] is not None
+
+    async def _post_form(self, path, data, *, cookie):
         url = API + path
         if not self._allowed(url):
             raise PublicUnavailable('public_url_not_allowed')
         if self._session is None or self._session.closed:
             head = dict(HEADERS)
-            cookie = _cookie_header()
-            if cookie:
-                head['Cookie'] = cookie
             self._session = aiohttp.ClientSession(
                 headers=head, cookie_jar=aiohttp.DummyCookieJar(),
                 timeout=aiohttp.ClientTimeout(total=15), trust_env=False)
         try:
             async with self._session.post(url, data=data,
-                                          headers={'Referer': 'https://www.bilibili.com/'},
+                                          headers={'Referer': 'https://www.bilibili.com/', 'Cookie': cookie},
                                           allow_redirects=False,
                                           timeout=aiohttp.ClientTimeout(total=15)) as response:
                 if response.status in (401, 403, 412, 429):
@@ -664,23 +666,45 @@ class PublicClient:
             raise PublicUnavailable('public_network_error') from None
 
     async def _write(self, path, form):
-        """所有写操作的唯一出口：没 csrf 一步不动。"""
-        csrf = _csrf_token()
-        if not csrf:
-            return {'status': 'credential_missing'}
-        data = dict(form)
-        data['csrf'] = csrf
+        """Use one local account snapshot per write, including the request header."""
+        cookies, reason = self._writing_account()
+        if not cookies:
+            return {'status':'credential_missing', 'reason': reason}
+        data = dict(form, csrf=cookies['bili_jct'])
         try:
-            payload = await self._post_form(path, data)
-        except PublicBlocked:
+            payload = await self._post_form(path, data, cookie=_cookie_header(cookies))
+        except PublicBlocked as exc:
+            if exc.status in (401,403,412,429):
+                return {'status':'rejected','reason':'platform_blocked','code':exc.status}
             raise
         except PublicUnavailable as error:
             return {'status': 'failed', 'reason': str(error)}
-        code = payload.get('code')
-        if code == 0:
-            data_out = payload.get('data') or {}
-            return {'status': 'ok', 'rpid': str(data_out.get('rpid') or '') if isinstance(data_out, dict) else ''}
-        return {'status': 'rejected', 'code': code, 'message': str(payload.get('message') or '')[:60]}
+        if not isinstance(payload,dict) or type(payload.get('code')) is not int:
+            return {'status':'failed','reason':'missing_result_code'}
+        code = payload['code']
+        if code != 0:
+            return {'status': 'rejected', 'code': code,
+                    'reason':'platform_blocked' if code in BLOCKED_CODES else 'rejected'}
+        if path != '/x/v2/reply/add':
+            return {'status': 'ok', 'rpid': ''}
+        result = payload.get('data')
+        if not isinstance(result,dict):
+            return {'status':'failed','reason':'missing_comment_id'}
+        reply = result.get('reply')
+        ids = set()
+        for row in (result,reply):
+            if not isinstance(row,dict):
+                continue
+            for field in ('rpid_str','rpid'):
+                value = row.get(field)
+                if value in (None, ''):
+                    continue
+                if type(value) not in (str,int) or not re.fullmatch(r'[1-9][0-9]{0,24}', str(value)):
+                    return {'status':'failed','reason':'invalid_comment_id'}
+                ids.add(str(value))
+        if len(ids)!=1:
+            return {'status':'failed','reason':'unconfirmed_comment_id'}
+        return {'status':'ok', 'rpid':ids.pop()}
 
     async def comment(self, aid, text, root=None):
         """发一条评论；root 有值就是在回复那条评论。"""

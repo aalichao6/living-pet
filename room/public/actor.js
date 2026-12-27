@@ -52,7 +52,9 @@ const POSTER = Object.fromEntries(Object.keys(CLIPS).map((k) => [k, `assets/pet/
 const OUTFIT_CLIP_MANIFESTS = Object.freeze({
   claude_hoodie: 'assets/outfits/claude_hoodie/clips/manifest.json',
   snow_whale: 'assets/outfits/snow_whale/clips/manifest.json',
-  song_whale: 'assets/outfits/song_whale/clips/manifest.json'
+  song_whale: 'assets/outfits/song_whale/clips/manifest.json',
+  xmas_cloak: 'assets/outfits/xmas_cloak/clips/manifest.json',
+  fluff_whale: 'assets/outfits/fluff_whale/clips/manifest.json'
 });
 export const OUTFIT_SPRITES = Object.freeze({
   claude_hoodie: Object.freeze({
@@ -75,6 +77,22 @@ export const OUTFIT_SPRITES = Object.freeze({
     front: 'assets/outfits/song_whale/front.png',
     side: 'assets/outfits/song_whale/side.png',
     back: 'assets/outfits/song_whale/back.png',
+    planeW: 1.6,
+    planeH: 1.6,
+    feetCenterY: 0.667
+  }),
+  xmas_cloak: Object.freeze({
+    front: 'assets/outfits/xmas_cloak/front.png',
+    side: 'assets/outfits/xmas_cloak/side.png',
+    back: 'assets/outfits/xmas_cloak/back.png',
+    planeW: 1.6,
+    planeH: 1.6,
+    feetCenterY: 0.667
+  }),
+  fluff_whale: Object.freeze({
+    front: 'assets/outfits/fluff_whale/front.png',
+    side: 'assets/outfits/fluff_whale/side.png',
+    back: 'assets/outfits/fluff_whale/back.png',
     planeW: 1.6,
     planeH: 1.6,
     feetCenterY: 0.667

@@ -55,7 +55,7 @@ class Main(star.Star):
 
     @llm_tool(name="write_diary")
     async def write_diary(self, event: AstrMessageEvent, content: str) -> str:
-        """在主人私聊或自主时间写今天的日记。每次最多1200字，过长整篇不写，可自行修改。
+        """在主人私聊、自主时间或当天的私人日记任务中写日记。保存与反思分别确认。每次最多1200字，过长整篇不写，可自行修改。
 
         Args:
             content(string): 日记正文，三到六句。开头先写今天具体做了什么、看见了什么——
@@ -81,6 +81,13 @@ class Main(star.Star):
                 if new:
                     f.write(f"===== {time.strftime('%Y-%m-%d')} =====\n\n")
                 f.write(f"[{time.strftime('%H:%M')}]\n{text}\n\n")
+            # The append has closed. A later cancellation of reflection does not undo it.
+            try:
+                confirm = getattr(event, "_yue_daily_confirm", None)
+                if callable(confirm):
+                    confirm("write_diary")
+            except Exception:
+                pass
             if activity:
                 activity.progress = True
             try:

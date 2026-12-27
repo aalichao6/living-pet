@@ -1,12 +1,9 @@
+import {seasideTrees} from './coastal-light.js';
 import {yard} from './home-layout.js';
 import * as THREE from './vendor/three.module.js';
 
-const rowsZ = [-11, -9, -7, -5, -3, -1, 1, 3, 5, 7, 8.3, 9.1, 9.8];
-const reach = [4.7, 5.8, 6.4, 6.8, 7.3, 7.7, 7.3, 6.9, 6.1, 5.1, 3.7, 2.3, .9];
-// Per row: depth, west edge, east edge. Shared by the ground and the water.
-export const bankOutline = rowsZ.map((z, i) => new THREE.Vector3(
-  z, .08 - reach[i] - .34 * Math.sin(z * .9 - 1), 13.12 + reach[i] + .34 * Math.sin(z * .9 + 1)
-));
+import {banks,bankSample,groundAt,nearDeck,nearBakeryOrPath,deckX,deckZ,trees,bushes} from './coast-layout.js';
+export const bankOutline=banks.map(row=>new THREE.Vector3(...row));
 
 export function buildSideLandscape(root, materials) {
   const landscape = new THREE.Group();
@@ -32,13 +29,7 @@ export function buildSideLandscape(root, materials) {
         const skirt = i > rows;
         const f = Math.min(i / rows, 1);
         const x = edge + sign * f * extension;
-        const seam = THREE.MathUtils.smoothstep(f, 0, .28);
-        const lip = THREE.MathUtils.smoothstep(f, .70, 1);
-        const coast = THREE.MathUtils.smoothstep(z, 6.3, 9.8);
-        // Keep soil below the west flagstones and east deck, including edge triangles.
-        const rise = sign < 0 ? THREE.MathUtils.smoothstep(-x, 1.36, 2.46) : 1;
-        const y = -.025 + rise * seam * (.18 + .12 * Math.sin(z * .75 + x * 1.2))
-          - lip * .23 - coast * .24 - (skirt ? 1.25 : 0);
+        const {y,lip,coast}=bankSample(x,z,f,sign,skirt);
         points.push(x, y, z);
         const grassTone = .47 + .29 * Math.sin(z * 1.4 + x * 1.7);
         const tint = grass.clone().lerp(sage, grassTone)
@@ -84,7 +75,6 @@ export function buildSideLandscape(root, materials) {
 
   const pebble = new THREE.IcosahedronGeometry(1, 1);
   const foliage = new THREE.IcosahedronGeometry(1, 1);
-  const trunk = new THREE.CylinderGeometry(.035, .073, 1, 7);
   const board = new THREE.BoxGeometry(1, 1, 1);
   const flower = new THREE.IcosahedronGeometry(1, 0);
   const sandPath = new THREE.MeshStandardMaterial({ color: 0xcbb798, roughness: .97 });
@@ -105,67 +95,25 @@ export function buildSideLandscape(root, materials) {
   }
 
   // The west path is paved by the garden. Keep its edges and both corners clear.
-  const westBed=yard.x-yard.width/2-.18;
-  const deckX = 16.42, deckZ = 3.67;
-  function nearDeck(x,z,r) {
-    return Math.abs(x-deckX) < 1.6+r && Math.abs(z-deckZ) < 1.47+r;
-  }
-  for(let i=0;i<15;i++){
-    const z=-7.15+i*.91;
+  // 东侧鹅卵石仅保留主屋卧室窗外至木栈台南段，避免与菜园东门新建甜品店石板步道冲突或断头
+  for(let i=3;i<7;i++){
+    const z=0.45+i*.88;
     const x=13.12+1.27+.72*Math.sin(z*.32+.8);
-    if(!nearDeck(x,z,.70))place(pebble,sandPath,x,.205,z,.64,.108,.45,.23*Math.sin(i));
-    if(!nearDeck(x+.46,z+.36,.34))place(pebble,sandPath,x+.46,.17,z+.36,.32,.11,.30,i);
+    if(!nearDeck(x,z,.70) && !nearBakeryOrPath(x,z,.55))place(pebble,sandPath,x,.205,z,.64,.108,.45,.23*Math.sin(i));
+    if(!nearDeck(x+.46,z+.36,.34) && !nearBakeryOrPath(x+.46,z+.36,.40))place(pebble,sandPath,x+.46,.17,z+.36,.32,.11,.30,i);
   }
-  // Interpolate the same triangulated bank as the grass. Keep small shrubs rooted.
-  function groundAt(x,z,sign) {
-    const row=Math.max(0,Math.min(rowsZ.length-2,rowsZ.findIndex(v=>v>=z)-1));
-    const t=(z-rowsZ[row])/(rowsZ[row+1]-rowsZ[row]);
-    const attr=landscape.children[sign<0?0:1].geometry.attributes.position;
-    const index=(column)=>row*14+column;
-    const px=(i)=>THREE.MathUtils.lerp(attr.getX(index(i)),attr.getX(index(i)+14),t);
-    let col=0;while(col<11 && sign*(x-px(col+1))>0)col++;
-    const q=THREE.MathUtils.clamp((x-px(col))/(px(col+1)-px(col)),0,1);
-    const i=index(col);
-    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(attr.getY(i),attr.getY(i+1),q),
-      THREE.MathUtils.lerp(attr.getY(i+14),attr.getY(i+15),q),t);
-  }
+  const beds=[];
   function shrub(x,z,size,i,sign,bloom){
-    if(sign<0 && (x+size>westBed || (x>-2.45 && (Math.abs(z-yard.gate)<1.03+size || Math.abs(z-yard.entry)<1.05+size))))return;
-    if(sign>0 && nearDeck(x,z,size))return;
     const y=groundAt(x,z,sign)+size*.46;
-    place(foliage,i%3?leaves:smallLeaves,x,y,z,size,size*.71,size*.81,i);
+    beds.push([x,y,z,size]);
+    place(foliage,i%3?leaves:smallLeaves,x,y,z,size,size*.71,size*.81,i).castShadow=true;
     if(bloom)for(let j=0;j<4;j++){
       const a=i+j*2.4, r=size*.48;
       place(flower,flowers[(i+j)%2],x+Math.cos(a)*r,y+size*.59,z+Math.sin(a)*r,.073,.042,.072,a);
     }
   }
-  for(const sign of [-1,1]){
-    const edge=sign<0?.08:13.12;
-    for(let i=0;i<21;i++){
-      const z=-8.6+i*.77;
-      const wave=.5+.5*Math.sin(i*2.13+sign);
-      const distance=Math.min(4.8,4.9-.12*Math.max(z,0)**2);
-      const x=edge+sign*Math.max(sign<0?2.92:1,distance-wave*1.8);
-      const size=.24+wave*.34;
-      shrub(x,z,size,i,sign,sign<0||i%3===0);
-      shrub(x+sign*size*.72,z+.24,size*.68,i*2,sign,false);
-    }
-  }
-  // Three low drifts along the outside of the lane, alternating gaps and blooms.
-  for(const [z,x] of [[-1.94,-1.94],[.67,-2.03],[3.52,-1.96]]){
-    shrub(x,z,.44,1,-1,true);
-    shrub(x-.22,z+.46,.32,3,-1,false);
-    shrub(x+.23,z-.34,.246,4,-1,true);
-  }
-
-  // Keep taller greenery along the side boundaries, away from the sea-facing opening.
-  for (const [x, z, height] of [[-5.0,-6.3,2.06],[-5.8,-2.8,2.30],[-4.9,1.6,1.90],
-                                [18.3,-6.4,2.10],[19.0,-2.2,2.35],[18.0,1.4,1.78]]) {
-    place(trunk, materials.walnut, x, .12 + height * .36, z, 1, height * .78, 1).castShadow = true;
-    for (const [dx,dy,dz,w,h] of [[0,.75,0,.82,.72],[.43,.60,.12,.66,.59],[-.46,.66,-.20,.65,.55],[.10,.95,-.15,.60,.57]]) {
-      place(foliage, dy > .7 ? smallLeaves : leaves, x + dx, .12 + height * dy, z + dz, w, h, w * .91, height).castShadow = true;
-    }
-  }
+  for(const spec of bushes)shrub(...spec);
+  seasideTrees(landscape,trees,groundAt,beds);
 
   for (let i = 0; i < 12; i++) {
     place(board, i % 4 === 0 ? materials.oakLight : materials.oak, deckX, .25,

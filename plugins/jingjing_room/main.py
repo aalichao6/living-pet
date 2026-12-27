@@ -82,6 +82,7 @@ class Main(HouseRoutes,star.Star):
             return web.FileResponse(public/"index.html")
         app.router.add_get("/room/",index)
         app.router.add_get("/room/api/home/state",self.v3_state)
+        app.router.add_get("/room/api/home/changes",self.v3_changes)
         app.router.add_get("/room/api/garden/state",self.v3_garden)
         for path in ("home/act","garden/act","garden/control"):
             app.router.add_post("/room/api/"+path,self.v3_act)
@@ -91,6 +92,7 @@ class Main(HouseRoutes,star.Star):
         app.router.add_static("/room/",public,show_index=False,follow_symlinks=False)
 
     async def terminate(self):
+        if self.house:self.house.stop_watch()
         if self.tick:
             self.tick.cancel()
             await asyncio.gather(self.tick,return_exceptions=True)
@@ -227,22 +229,26 @@ class Main(HouseRoutes,star.Star):
         if not scope:
             scope="QQ:"+str(getattr(event.message_obj,"message_id",None) or uuid4().hex)
             event.set_extra("jingjing_room_scope",scope)
+        if name=="room_act" and args.get("action") in ("turn","wander","go","stop"):
+            seq=(event.get_extra("room_step_seq") or 0)+1
+            event.set_extra("room_step_seq",seq)
+            scope+=f":step{seq}"
         try:return await self.resident.call(name,args,"主人QQ",scope)
         except ValueError as error:return str(error)
         except (RuntimeError,OSError,TimeoutError):return "房间没有取得确认回执，可以用 room_status 或 room_recall 核对。"
 
     @llm_tool(name="room_status")
     async def room_status(self,event:AstrMessageEvent)->str:
-        """查看角色是否睡着或准备入睡、精力与疲劳、饥饿、口渴、如厕需求、身体不适对移动的影响、手头未完成的动作、灯光、菜园待选编号、暂缓原因和实际进度、在家里的真实位置、当前穿着与衣柜里的衣服、家具和 use 的可用目标、床头水、水壶、杯中热茶或热可可归属与温度、手里的零食、厨房零食柜库存和最近事件编号。出发后查抵达与结果。"""
+        """查看脚下坐标、面向、直行余量、已知地标、可能在视野内的目标、在途编号和暂停的目的地。地图推算没有辨认画面。查看角色是否睡着或准备入睡、精力与疲劳、饥饿、口渴、如厕需求、身体不适对移动的影响、手头未完成的动作、灯光、客厅迷你圣诞树与书桌鲸鱼雪花水晶球（八音盒）状态、菜园待选编号、暂缓原因和实际进度、在家里的真实位置、当前穿着与衣柜里的衣服、家具和 use 的可用目标、床头水、水壶、杯中热茶或热可可归属与温度、手里的零食、厨房零食柜库存、菜园金币、海风甜品店和暖潮熟食店的菜单、价格、甜品盒与餐盒以及最近事件编号。出发后查抵达与结果。"""
         return await self._qq_tool(event,"room_status",{})
 
     @llm_tool(name="room_act")
     async def room_act(self,event:AstrMessageEvent,action:str,target:str="")->str:
-        """在自己的家实际做动作，由你决定。用 room_status 感知身体，什么时候照顾自己由你决定。菜园有待选安排也会显示具体暂缓原因。请求被暂缓时没有新增任务。toilet 去洗手间，使用结束才缓解。go 只移动。use 使用 room_status 家具用法中的位置，吃饭、喝水、洗漱或小睡都由你选择。开始使用和做完分开核对。准备睡觉或已经睡着时，可先选 wake 自己醒来，也可继续休息。window 在阳台躺椅看鱼，去负一楼全景窗用 use 和 observatory/window；make_tea/make_cocoa 去厨房烧水泡热茶或冲热可可并捧着喝完；tea_window/cocoa_window 泡茶或冲热可可端到窗边喝，关页也会继续；boil 烧水，brew 泡茶，brew_cocoa 冲热可可，sip 捧着喝手里的茶或热可可，serve_owner 把手里的热饮递给主人。snack_eat（或 take_snack）去厨房零食柜拿一份零食拿在手上吃（热饮和零食各占一只手，零食柜吃空需等主人补货）。change_outfit 去卧室衣柜换衣服（可在蓝白女仆裙、小黄花卫衣套、冬装「雪落鲸背（冬夜暖光）」和宋制汉服「春和景明-百褶藏鲸」之间自由切换）。go 走到家具，clip 播角色动作，garden_care 选新照料，garden_resume 继续一个待选编号，garden_drop 放弃一个待选编号。可以留着不动，whale_lamp 切换鲸鱼灯，lamp_on/lamp_off 控制房间灯，sleep/wake 休息或起床，stop 停下。根据回执区分开始和做完。
+        """在自己的家实际做动作，由你决定。用 room_status 感知身体，什么时候照顾自己由你决定。菜园有待选安排也会显示具体暂缓原因。请求被暂缓时没有新增任务。toilet 去洗手间，使用结束才缓解。go 只移动。use 使用 room_status 家具用法中的位置，吃饭、喝水、洗漱或小睡都由你选择。开始使用和做完分开核对。sleep 出发后可查 room_status，准备入睡表示仍在途中，无需重复下令。可以用 wake 改变主意或醒来，也可继续休息。window 在阳台躺椅看鱼，去负一楼全景窗用 use 和 observatory/window；make_tea/make_cocoa 去厨房烧水泡热茶或冲热可可并捧着喝完；tea_window/cocoa_window 泡茶或冲热可可端到窗边喝，关页也会继续；boil 烧水，brew 泡茶，brew_cocoa 冲热可可，sip 捧着喝手里的茶或热可可，serve_owner 把手里的热饮递给主人。snack_eat（或 take_snack）去厨房零食柜拿一份零食拿在手上吃（热饮和零食各占一只手，零食柜吃空需等主人补货）。buy_dessert 去海风甜品店买甜点、面包或冷点。buy_meal 去暖潮熟食店点熟食，沿支路到柜台点菜，窗边上菜时扣菜园金币，吃完才缓解饥饿。eat_dessert、eat_meal 分别取甜品盒、餐盒的存货吃，手上暂停的用 eat_snack 继续。change_outfit 去卧室衣柜换衣服（可在蓝白女仆裙、小黄花卫衣套、冬装「雪落鲸背（冬夜暖光）」、宋制汉服「春和景明-百褶藏鲸」、圣诞装「糖霜小鲸」和针织毛衣「雪绒鲸」之间自由切换）。tree_light 走到客厅迷你圣诞树旁切换灯光（星光闪烁/暖光常亮/关灯）；snow_globe 走到书桌鲸鱼雪花水晶球（八音盒）旁上发条放歌、摇雪花、换曲目或停下。go 走到家具，clip 播角色动作，garden_care 选新照料，garden_resume 继续一个待选编号，garden_drop 放弃一个待选编号。可以留着不动，whale_lamp 切换鲸鱼灯，lamp_on/lamp_off 控制房间灯，sleep/wake 休息或起床，stop 停下。根据回执区分开始和做完。
 
         Args:
-            action(string): 动作英文名，例如 use、toilet、wake、sleep、stop、lamp_on、lamp_off、window、make_cocoa、cocoa_window、tea_window、sip、snack_eat、change_outfit。
-            target(string): use 填家具用法里的 room/spot，如 living/water 接水、kitchen/dining 吃饭、living/sofa 小睡、bathroom/shower 洗澡。garden_resume 和 garden_drop 只填 room_status 中待选安排的完整编号，不猜。go 填 room/spot（如 living/sofa、kitchen/snack、her_room/wardrobe）；snack_eat 或 take_snack 填 fish（小鱼干）、chips（薯片）、chocolate（巧克力）、rabbit（大白兔奶糖）、seaweed（海苔，脆脆的）或 pudding（布丁，凉的）；change_outfit 填 song_whale（春和景明-百褶藏鲸）、snow_whale（雪落鲸背（冬夜暖光））、claude_hoodie（小黄花卫衣套）或 default（蓝白女仆裙）；clip 填 dance、stretch、game 等；其他动作留空。
+            action(string): 动作英文名，例如 wander、turn、use、toilet、wake、sleep、stop、lamp_on、lamp_off、window、make_cocoa、cocoa_window、tea_window、sip、snack_eat、buy_dessert、eat_dessert、buy_meal、eat_meal、eat_snack、change_outfit、tree_light、snow_globe。
+            target(string): wander 自由走动，按视线填 forward 1.5、left 2、right 1、back 0.5（米），或坐标 6.6,-8.6（东x南z）、near 书架、around 茶几 left/right/behind（三选一）。途中能改道，stop 可带路线编号，只停该次。想继续上次未走完的路用 wander 填 resume，只走路。turn 可填 at 花丛 朝向地标，或原地或路上转头，填 right 45、left 60、up 20、down 15、back、front 或 to 90 -10（北0°东90°，仰角向上为正）。想看清再选 room_look。use 填家具用法里的 room/spot，如 living/water 接水、kitchen/dining 吃饭、living/sofa 小睡、bathroom/shower 洗澡、bakery/window 甜品店窗边歇脚、deli/window 熟食店窗边看海、deli/showcase 看暖柜。garden_resume 和 garden_drop 只填 room_status 中待选安排的完整编号，不猜。go 填 room/spot（如 living/sofa、kitchen/snack、her_room/wardrobe、bakery/counter、deli/counter）；snack_eat 或 take_snack 填 fish（小鱼干）、chips（薯片）、chocolate（巧克力）、rabbit（大白兔奶糖）、seaweed（海苔，脆脆的）、pudding（布丁，凉的）或 strawberry_crepe（草莓千层）；buy_dessert 或 eat_dessert 填 strawberry_cake 草莓味蛋糕、egg_tart 蛋挞、whale_cookie 鲸尾曲奇、salt_bagel 海盐贝果、croissant 蜂蜜可颂、matcha_mochi 抹茶大福、blueberry_donut 蓝莓甜甜圈、mango_ice 芒果冰淇淋、peach_yogurt 蜜桃酸奶杯。buy_meal 或 eat_meal 填 dumplings 饺子、chongqing_noodles 重庆小面（牛肉）、duck_rice 脆皮烧鸭饭、char_siu 蜜汁叉烧、scallion_chicken 葱油鸡腿、braised_tofu 五香卤豆干、shrimp_rice 鲜虾饭团、cheese_sandwich 芝士三明治（看 room_status 的价格、余额和存货）；change_outfit 填 fluff_whale（雪绒鲸）、xmas_cloak（糖霜小鲸）、song_whale（春和景明-百褶藏鲸）、snow_whale（雪落鲸背（冬夜暖光））、claude_hoodie（小黄花卫衣套）或 default（蓝白女仆裙）；tree_light 填 twinkle（星光闪烁）、steady（暖光常亮）、off（关灯）或留空轮换切换；snow_globe 留空或填 play（上发条放八音盒并摇雪花）、shake（轻摇雪花）、stop（停下），或直接填曲目 silent_night（平安夜）、merry_christmas（圣诞快乐）、jingle_bells（铃儿响叮当）；clip 填 dance、stretch、game 等；其他动作留空。
         """
         return await self._qq_tool(event,"room_act",dict(action=action,target=target))
 
@@ -308,7 +314,7 @@ class Main(HouseRoutes,star.Star):
         home=self.house.last.get("home") or {}
         her,life,words=home.get("her") or {},home.get("life") or {},(home.get("body") or {}).get("words") or {}
         pantry=life.get("pantry") or {}
-        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）"}
+        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）","strawberry_crepe":"草莓千层"}
         stock={names[k]:int(pantry[k]) for k in names if k in pantry}
         empty=[name for name,cnt in stock.items() if cnt<=0]
         reported=self._load_reported_empty()
@@ -317,11 +323,18 @@ class Main(HouseRoutes,star.Star):
             self._save_reported_empty(cleaned)
         cup_desc=(life["cup"]+"捧着"+(life.get("drinkLabel") or (life.get("temperature","")+"茶"))) if life.get("cup") else "空杯"
         feel="、".join(words[k] for k in ("hunger","thirst","bladder","energy","pain") if words.get(k))
+        shop=life.get("shop") or {}
+        shop_items=shop.get("items") or []
+        shop_menu=[f"{it['id']}({it['label']},{it['price']}金币)" for it in shop_items if isinstance(it,dict) and it.get("id")]
+        dessert_bag={it["label"]:int(it.get("owned",0)) for it in shop_items if isinstance(it,dict) and int(it.get("owned",0))>0}
         out={"所在":f"{her.get('roomName','')} · {her.get('spotLabel','')}".strip(" ·"),
              "当前穿着":life.get("outfitLabel") or "蓝白女仆裙",
-             "衣柜":["default(蓝白女仆裙)","claude_hoodie(小黄花卫衣套)","snow_whale(雪落鲸背（冬夜暖光）)","song_whale(春和景明-百褶藏鲸)"],
-             "感受":feel,"杯子":cup_desc,"手里零食":life.get("snackDesc") or life.get("snackLabel") or "无","零食柜余量":stock}
+             "衣柜":["default(蓝白女仆裙)","claude_hoodie(小黄花卫衣套)","snow_whale(雪落鲸背（冬夜暖光）)","song_whale(春和景明-百褶藏鲸)","xmas_cloak(糖霜小鲸)","fluff_whale(雪绒鲸)"],
+             "感受":feel,"杯子":cup_desc,"手里零食":life.get("snackDesc") or life.get("snackLabel") or "无","零食柜余量":stock,
+             "菜园金币":int(shop.get("coins",0)),"海风甜品店":shop_menu,**self.house.meal_overview(life)}
+        if dessert_bag:out["甜品盒"]=dessert_bag
         out.update(self.house.current_life(home))
+        out.update(self.house.wayfinding(home))
         if out["睡眠"] in ("准备睡觉","已睡着"):
             out["可选"]="继续休息、先用 wake 自己起床或放下原计划。"
         unreported=[name for name in empty if name not in cleaned]
@@ -333,8 +346,8 @@ class Main(HouseRoutes,star.Star):
     def note_empty_reported(self,text:str):
         if not self.house or not self.house.last or not isinstance(text,str):return
         pantry=((self.house.last.get("home") or {}).get("life") or {}).get("pantry") or {}
-        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）"}
-        aliases={"fish":("小鱼干","鱼干"),"chips":("薯片",),"chocolate":("巧克力",),"rabbit":("大白兔","奶糖"),"seaweed":("海苔","紫菜"),"pudding":("布丁",)}
+        names={"fish":"小鱼干","chips":"薯片","chocolate":"巧克力","rabbit":"大白兔奶糖","seaweed":"海苔（脆脆的）","pudding":"布丁（凉的）","strawberry_crepe":"草莓千层"}
+        aliases={"fish":("小鱼干","鱼干"),"chips":("薯片",),"chocolate":("巧克力",),"rabbit":("大白兔","奶糖"),"seaweed":("海苔","紫菜"),"pudding":("布丁",),"strawberry_crepe":("草莓千层","千层","千层蛋糕")}
         empty={names[k]:aliases[k] for k in names if k in pantry and int(pantry[k])<=0}
         if not empty:return
         matched={name for name,words in empty.items() if any(w in text for w in words)}

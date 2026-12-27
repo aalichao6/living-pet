@@ -1,3 +1,4 @@
+import {coastY} from './coast-layout.js';
 // Shared coordinates for navigation, room snapshots and the two camera modes.
 export const deckY=-4.05;
 export const mainFloorY=0;
@@ -18,7 +19,7 @@ export const lowerSpots={
   sea_stairs:{landing:{pos:[3.62,13.03],pose:'stand',facing:90,label:'海景楼梯下层平台',access:'deep_landing'}}
 };
 export function floorLevel(x,z){
-  if(z<stair.entry)return mainFloorY;
+  if(z<stair.entry)return coastY(x,z);
   if(x>=3.1&&x<4.14&&z<=stair.end)return stairFloorY(z);
   if(x>=4.14&&x<=12.55&&z>=9.15&&z<=14.55)return deckY;
   return mainFloorY;

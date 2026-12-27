@@ -14,6 +14,7 @@ from aiocqhttp.exceptions import ActionFailed, ApiNotAvailable
 from astrbot.api import llm_tool, star
 from astrbot.api.event import AstrMessageEvent
 from data.plugins.own_time.flow import bridge_accepted, qzone_post_receipt
+from data.plugins._jingjing_access import private_access, owner_cron
 
 OWNER = IDS.owner_qq
 DIR = str(PATHS.astrbot_data / "qzone")
@@ -35,9 +36,11 @@ def _log(msg: str) -> None:
         f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
 
 
-def _is_owner(event: AstrMessageEvent) -> bool:
+def _is_owner(event: AstrMessageEvent, tool: str) -> bool:
     try:
-        return str(event.get_sender_id()) == OWNER and event.is_private_chat()
+        if owner_cron(event):
+            return tool in ("read_qzone_comments", "reply_comment")
+        return private_access(event, tool)
     except Exception:
         return False
 
@@ -318,7 +321,7 @@ class Main(star.Star):
             image(string): 可选，配图本地绝对路径（可以从表情包库里挑一张）
             friends_only(number): 1 表示只有好友可见（默认，比较稳），0 表示所有人可见
         """
-        if not _is_owner(event):
+        if not _is_owner(event, "post_qzone"):
             _log(f"DENY post_qzone by {event.get_sender_id()}")
             return REFUSE
         text = (content or "").strip()
@@ -331,7 +334,9 @@ class Main(star.Star):
 
         params = {"content": text, "ugc_right": 4 if int(friends_only or 0) else 1}
         img = (image or "").strip()
-        if img and os.path.isfile(img):
+        if img:
+            if not os.path.isfile(img):
+                return "配图不存在，整条说说未发送。可以重新选图或明确改成纯文字。"
             params["images"] = [img]
 
         bot = self._get_bot(event)
@@ -362,16 +367,19 @@ class Main(star.Star):
         Args:
             limit(number): 看几条，1 到 10，默认 5
         """
-        if not _is_owner(event):
+        if not _is_owner(event, "read_qzone"):
             _log(f"DENY read_qzone by {event.get_sender_id()}")
             return REFUSE
         n = max(1, min(int(limit or 5), 10))
         try:
             ret = await self._call(self._get_bot(event), "get_qzone_msg_list", count=n)
             data = _unwrap(ret)
+            if not bridge_accepted(ret) or not (isinstance(data,list) or isinstance(data,dict) and
+                    any(isinstance(data.get(k),list) for k in ("msglist","list"))):
+                return "翻空间失败：空间未返回可核对的列表。"
             posts = _posts_of(data)[:n]
             if not posts:
-                _log(f"DEBUG empty list ret={str(ret)[:300]}")
+                _log("OK empty list")
                 return "空间里好像还没发过说说。"
             lines = []
             for p in posts:
@@ -394,7 +402,7 @@ class Main(star.Star):
         Args:
             limit(number): 看最近几条说说，1 到 3，默认 1
         """
-        if not _is_owner(event):
+        if not _is_owner(event, "read_qzone_comments"):
             _log(f"DENY read_qzone_comments by {event.get_sender_id()}")
             return REFUSE
         n = max(1, min(int(limit or 1), 3))
@@ -407,12 +415,14 @@ class Main(star.Star):
         try:
             ret = await self._call(bot, "get_qzone_msg_list", count=n)
             data = _unwrap(ret)
+            if not bridge_accepted(ret) or not (isinstance(data,list) or isinstance(data,dict) and
+                    any(isinstance(data.get(k),list) for k in ("msglist","list"))):
+                return "读评论失败：空间未返回可核对的列表。"
             posts = _posts_of(data)[:n]
             if not posts:
-                _log(f"DEBUG empty comments ret={str(ret)[:300]}")
+                _log("OK empty comments")
                 return "空间里还没发过说说。"
-            sends, legacy = _read_object(COMMENT_SENDS), _legacy_comments()
-            sends_dirty = False
+            legacy = _legacy_comments()
             out = []
             unreplied_new = 0
             for p in posts:
@@ -422,7 +432,12 @@ class Main(star.Star):
                 out.append(f"说说[{tid}]：{str(p.get('content') or '')[:60]}")
                 detail = await self._fetch_detail(bot, tid, num=50)
                 d = _unwrap(detail)
-                comments = (d or {}).get("comments") or []
+                if not bridge_accepted(detail) or not isinstance(d, dict) or not isinstance(d.get("comments"), list):
+                    return "读评论失败：没有取得可核对的评论列表，稍后再看。"
+                comments = d["comments"]
+                # Refresh AFTER each network wait. Do not clobber concurrent sends
+                # under this tid or any other tid with an earlier snapshot.
+                sends, sends_dirty = _read_object(COMMENT_SENDS), False
                 if not comments:
                     out.append("  （还没有评论）")
                     continue
@@ -443,7 +458,12 @@ class Main(star.Star):
                     if isinstance(parsed_key, list) and len(parsed_key) >= 1 and parsed_key[0] == tid:
                         ptxt = _clean_qzone_text(sentry.get("pending_text") or "")
                         pts = _parse_str_ts(sentry.get("time") or "")
-                        if ptxt and any(sp_txt == ptxt and (not pts or sp_ts >= pts - 60) for sp_ts, sp_txt in self_posts):
+                        proofs = [ts for ts, body in self_posts if body==ptxt and pts and pts-2 <= ts <= pts+120]
+                        same = sum(1 for k, v in sends.items() if isinstance(v,dict)
+                                   and v.get("status") in ("posting","uncertain")
+                                   and _clean_qzone_text(v.get("pending_text") or "")==ptxt)
+                        if ptxt and len(proofs)==1 and same==1 and not any(
+                            _clean_qzone_text(h.get("text") or "")==ptxt for h in sentry.get("history",[]) if isinstance(h,dict)) :
                             hist = list(sentry.get("history") or [])
                             hist.append({"time": sentry.get("time") or time.strftime("%Y-%m-%d %H:%M:%S"), "text": ptxt, "sent_id": ""})
                             sentry["status"] = "confirmed"
@@ -524,11 +544,11 @@ class Main(star.Star):
                             out.append(f"    ↳ {rmark} {rname}（{ruin}）：{rclean}{rsuffix}")
                             for hitem in _comment_history(rentry, self_posts):
                                 out.append(f"      ↳ 〔你上次于 {hitem['time']} 回过〕：「{hitem['text']}」")
-            if sends_dirty:
-                try:
-                    _save_comment_sends(sends)
-                except OSError:
-                    pass
+                if sends_dirty:
+                    try:
+                        _save_comment_sends(sends)
+                    except OSError:
+                        out.append("  （本次查到的发送结果未能回存，别据此重复发送。）")
             if not out:
                 return "没拿到说说列表。"
             if unreplied_new == 0:
@@ -550,7 +570,7 @@ class Main(star.Star):
             content(string): 要放在说说下面的文字，一两句
             comment_id(string): 必填，read_qzone_comments 返回的评论 ID（如 1 或 3:1）；缺失时先读取，不猜编号
         """
-        if not _is_owner(event):
+        if not _is_owner(event, "reply_comment"):
             _log(f"DENY reply_comment by {event.get_sender_id()}")
             return REFUSE
         text = (content or "").strip()
@@ -571,7 +591,9 @@ class Main(star.Star):
         except Exception:
             return "暂时无法核对这条说说的评论列表，留言未发送；请稍后再试，别盲发。"
         d = _unwrap(detail)
-        comments = (d or {}).get("comments") or []
+        if not bridge_accepted(detail) or not isinstance(d,dict) or not isinstance(d.get("comments"),list):
+            return "暂时无法核对这条说说的评论列表，留言未发送；请稍后再试，别盲发。"
+        comments = d["comments"]
         target_comment = None
         parent_self_cid = ""
         for c in comments:
@@ -637,7 +659,7 @@ class Main(star.Star):
             return "空间留言的发送记录无法保存或核对，留言未发送。"
         try:
             result = await asyncio.wait_for(self._call(bot, "comment_qzone", tid=tid, content=text), 20)
-            if not bridge_accepted(result):
+            if qzone_post_receipt(result) != "accepted":
                 raise RuntimeError("comment_delivery_unconfirmed")
         except asyncio.CancelledError:
             _record_comment_result(
@@ -649,6 +671,12 @@ class Main(star.Star):
                 key, "uncertain", history=prev_history, pending_text=text, sig=sig, target_uin=target_uin
             )
             return "留言结果待确认，请先用 read_qzone_comments 在空间核对，别盲重发。"
+        try:
+            confirm = getattr(event, "_yue_daily_confirm", None)
+            if callable(confirm):
+                confirm("reply_comment")
+        except Exception:
+            pass
         payload = _unwrap(result)
         sent_id = str(payload.get("comment_id") or "")[:128] if isinstance(payload, dict) else ""
         saved = _record_comment_result(

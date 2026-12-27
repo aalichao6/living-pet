@@ -880,7 +880,7 @@ export class ChibiActor {
     this.face.material.needsUpdate = true;
   }
 
-  update(dt, camera, { mode = 'overview', lookAtCamera = true } = {}) {
+  update(dt, camera, { mode = 'overview', lookAtCamera = true, neck=0, headPitch } = {}) {
     if (!this.group.visible) return;
     this.t += dt;
     const target = this._target;
@@ -931,7 +931,9 @@ export class ChibiActor {
     const breathe = 1 + Math.sin(this.t * 2.1) * (this._asleep ? 0.012 : 0.008);
     this.torso.scale.y = breathe;
     const headTilt = this._kind === 'sick' || this._kind === 'help' ? 0.32 : this._asleep ? 0.18 : Math.sin(this.t * 0.8) * 0.03;
-    this.head.rotation.x += (headTilt - this.head.rotation.x) * Math.min(1, dt * 4);
+    this.head.rotation.y += (-neck*Math.PI/180-this.head.rotation.y)*Math.min(1,dt*12);
+    const nod=headPitch==null?headTilt:Math.max(-.62,Math.min(.72,-headPitch*Math.PI/180));
+    this.head.rotation.x += (nod - this.head.rotation.x) * Math.min(1, dt * 4);
     this.head.rotation.z = Math.sin(this.t * 0.6) * 0.02;
 
     // 尾巴与呆毛

@@ -11,6 +11,9 @@ from data.plugins._pet_config import BINS, BUDGET_GUARD, IDS, ONEBOT_MIRROR, PAT
 import json
 import re
 import sqlite3
+import contextlib
+from data.plugins._jingjing_search import Query
+from data.plugins.day_memory.legacy import without_legacy
 
 from astrbot.api import llm_tool, star
 from astrbot.api.event import AstrMessageEvent
@@ -48,7 +51,7 @@ def _expand(kw: str):
         return []
     out = [kw]
     for grp in SYNONYM_GROUPS:
-        if any(g in kw or kw in g for g in grp):
+        if kw in grp:
             for g in grp:
                 if g not in out:
                     out.append(g)
@@ -56,7 +59,8 @@ def _expand(kw: str):
 
 
 def _mask(text: str) -> str:
-    return SECRET.sub("***", text or "")
+    text = re.sub(r"(?i)\b(?:bearer|sessdata|bili_jct|cookie|authorization)\s*(?:[=:]\s*|\s+)[^\s,，;；]+(?:\s+[A-Za-z0-9._-]{12,})?", "***", text or "")
+    return SECRET.sub("***", text)
 
 
 def _clean(text: str) -> str:
@@ -78,10 +82,36 @@ def _resolve(who: str) -> str:
         return ""
     if w.isdigit():
         return w
-    for name, qq in NAMES.items():
-        if name in w:
-            return qq
-    return w
+    return NAMES.get(w, w)
+
+
+def _search(kw):
+    return kw if isinstance(kw, Query) else Query(kw, _expand)
+
+
+def _matches(w, sender, name="", group=""):
+    if not w:
+        return True
+    if w.isdigit():
+        return w in {str(sender),str(group)}
+    return w in str(name or "") or w in str(sender)
+
+
+def _snippet(text, query):
+    line = re.sub(r"\s+", " ", (text or "").strip())
+    if len(line) <= 120:
+        return line
+    lower = line.casefold()
+    points = [lower.find(t) for group in query.groups for t in group if t in lower]
+    start = max(0, min(min(points) - 30, len(line)-118)) if points else 0
+    return ("…" if start else "") + line[start:start+118] + ("…" if start+118<len(line) else "")
+
+
+def _read(sql):
+    with contextlib.closing(sqlite3.connect("file:%s?mode=ro" % DB, uri=True, timeout=5)) as con:
+        con.execute("pragma temp_store=memory")
+        con.execute("pragma query_only=on")
+        return con.execute(sql).fetchall()
 
 
 class Main(star.Star):
@@ -91,55 +121,56 @@ class Main(star.Star):
     def _from_groups(self, kw: str, w: str):
         """群消息：有 sender_name，可以按人查。"""
         out = []
-        con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True, timeout=5)
+        query = _search(kw)
         sql = (
             "select platform_id,id,user_id, sender_name, sender_id, content, created_at "
-            "from platform_message_history order by created_at desc limit 3000"
+            "from platform_message_history where user_id like '%:GroupMessage:%' order by created_at desc limit 3000"
         )
-        for platform, mid, umo, sname, sid, content, created in con.execute(sql):
+        for platform, mid, umo, sname, sid, content, created in _read(sql):
             if ":GroupMessage:" not in str(umo): continue
-            if w and w not in str(sid) and w not in str(sname):
+            if not _matches(w, sid, sname, str(umo).split(":")[-1]):
                 continue
             try:
                 payload = json.loads(content)
             except Exception:
                 continue
-            segs = (payload or {}).get("message") or []
+            if not isinstance(payload,dict): continue
+            segs = payload.get("message") or []
             text = "".join(
                 s.get("text", "") for s in segs if isinstance(s, dict) and s.get("type") in ("plain", "text")
             )
             text = _clean(text)
             if not text:
                 continue
-            if kw and kw.lower() not in text.lower():
-                continue
+            text = _mask(text)
+            score = query.match(text)
+            if not score: continue
             who_label = "我" if str(sid) == IDS.bot_qq else (sname or sid)
             out.append(
                 {
+                    "score":score,
                     "key": ("group",platform,umo,mid if mid is not None else (sid,created,text)),
                     "when": "消息时间 " + str(created)[:19],
                     "where": "群" + str(umo).split(":")[-1],
                     "speaker": who_label,
-                    "text": _flat(_mask(text)),
+                    "text": _snippet(text,query),
                     "order": str(created),
                 }
             )
-        con.close()
         return out
 
     def _from_private(self, kw: str, w: str):
         """私聊：只有 user/assistant 两角色。"""
         out = []
-        con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True, timeout=5)
-        rows = con.execute(
+        query = _search(kw)
+        rows = _read(
             "select platform_id,inner_conversation_id,user_id, updated_at, content from conversations order by updated_at desc"
-        ).fetchall()
-        con.close()
+        )
         for platform,cid,umo,updated,content in rows:
             umo_s = str(umo)
-            if w and w not in umo_s:
+            if not _matches(w, umo_s.split(":")[-1]):
                 continue
-            if "GroupMessage" in umo_s:
+            if ":FriendMessage:" not in umo_s:
                 continue  # 群已经由上面那路负责
             try:
                 data = json.loads(content)
@@ -148,7 +179,7 @@ class Main(star.Star):
             if not isinstance(data, list):
                 continue
             counterpart = umo_s.split(":")[-1]
-            for pos,msg in enumerate(data):
+            for pos,msg in enumerate(without_legacy(data)):
                 if not isinstance(msg,dict): continue
                 role = msg.get("role")
                 if role not in ("user", "assistant"):
@@ -157,19 +188,21 @@ class Main(star.Star):
                 if isinstance(c, list):
                     text = "".join(p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text")
                 else:
-                    text = c or ""
-                text = _clean(text)
+                    text = c if isinstance(c, str) else ""
+                text = _mask(_clean(text))
                 if not text or "[CronJob]" in text[:30]:
                     continue
-                if kw and kw.lower() not in text.lower():
+                score = query.match(text)
+                if not score:
                     continue
                 out.append(
                     {
+                        "score":score,
                         "key": ("private",platform,umo,cid,pos,role,updated,text),
                         "when": "会话更新时间 " + str(updated)[:19],
                         "where": "私聊" + counterpart,
                         "speaker": counterpart if role == "user" else "我",
-                        "text": _flat(_mask(text)),
+                        "text": _snippet(text,query),
                         "order": str(updated),
                     }
                 )
@@ -183,33 +216,38 @@ class Main(star.Star):
         out = []
         if not _os.path.isfile(HIST):
             return out
-        try:
-            for pos,line in enumerate(_io.open(HIST, encoding="utf-8")):
-                line = line.strip()
-                if not line:
+        query = _search(kw)
+        with _io.open(HIST, encoding="utf-8-sig") as f:
+            for pos,line in enumerate(f):
+                if not line.strip():
                     continue
                 try:
                     r = json.loads(line)
-                except Exception:
+                except ValueError:
+                    query.incomplete = True
+                    continue
+                if not isinstance(r,dict) or r.get("superseded_by"):
                     continue
                 who = str(r.get("who") or "")
-                if w and w not in who and w not in str(r.get("text") or ""):
+                if not _matches(w,who):
                     continue
-                blob = "%s %s %s" % (r.get("text") or "", r.get("said") or "", r.get("tags") or "")
-                if kw and kw.lower() not in blob.lower():
+                said, body, tags = (_mask(_clean(str(r.get(k) or ""))) for k in ("said","text","tags"))
+                if not (said or body):
                     continue
-                out.append(
-                    {
-                        "key": ("history", r.get("entry_id") or (pos,who,r.get("t"),line)),
-                        "when": "史库整理时间 " + str(r.get("t") or "")[:19],
-                        "where": "史条目·待核对" if r.get("said") else "史条目·摘要",
-                        "speaker": who or "?",
-                        "text": _flat(_mask((r.get("said") or r.get("text") or ""))),
-                        "order": str(r.get("t") or ""),
-                    }
-                )
-        except Exception:
-            pass
+                score = query.match(said,body,tags)
+                if not score:
+                    continue
+                when = str(r.get("t") or "")
+                src = str(r.get("source_entry") or r.get("source_origin") or "")
+                out.append({
+                    "score":score,
+                    "key":("history",src,r.get("entry_id") or (pos,who,when)),
+                    "when":"史库整理时间 " + when[:19],
+                    "where":"史条目·待核对" if said else "史条目·摘要",
+                    "speaker":who or "?",
+                    "text":_snippet(said if said and query.match(said) else body or said, query),
+                    "order":when,
+                })
         return out
 
     @llm_tool(name="recall_history")
@@ -223,7 +261,7 @@ class Main(star.Star):
         """在主人私聊或已验证的主人游戏私聊查以前聊过的话。按原记录去重，注意消息时间、会话更新时间和史库整理时间的差别，史条目需另核实。
 
         Args:
-            keyword(string): 关键词，比如"加班""燃尽""表情包"
+            keyword(string): 关键词用空格或逗号隔开。例“菜园 优化 自主时间”。原词和同条全中优先，部分或近义命中会标出来。
             who(string): 只看某个人/某个群的（名字或 QQ 号，比如亲友A、<TRUSTED_USER_ID>）
             limit(number): 返回几条，1 到 5，默认 5
         """
@@ -235,15 +273,12 @@ class Main(star.Star):
         if not kw and not w:
             return "给个关键词或说清是谁，我才知道翻哪儿。"
 
-        # 同义词扩展：搜「看视频」也要翻到「看屏幕」那几条
-        terms = _expand(kw) if kw else [""]
+        search = Query(kw, _expand)
         try:
-            hits = []
-            for t in terms:
-                hits += self._from_hist(t, w) + self._from_groups(t, w) + self._from_private(t, w)
-        except Exception as e:
-            return "翻不出来了（数据库打不开：%s）。" % e
-
+            hits = (self._from_hist(search, w) + self._from_groups(search, w)
+                    + self._from_private(search, w))
+        except Exception:
+            return "这次没能完整读到历史，请稍后再查。"
         # 去重：同一句被多个同义词命中只留一条
         seen = set()
         uniq = []
@@ -256,16 +291,21 @@ class Main(star.Star):
         hits = uniq
 
         if not hits:
-            return "没记着这条。（翻过了，确实没有——不编。）"
+            if getattr(search,"incomplete",False):
+                return "可读的记录里没有找到，部分旧记录没能核对。"
+            return "没记着这条。现有史库、私聊会话和最近的群消息里没有找到。"
 
-        hits.sort(key=lambda h: h["order"])
-        picked = hits[-n:]
+        hits.sort(key=lambda h: (h["score"][0],h["order"]), reverse=True)
+        picked = hits[:n]
         lines = ["翻了旧账（只读，来自历史存档）。群聊显示消息时间，私聊显示会话更新时间，史库显示整理时间。后两者"
                  "不等于那天发生过这件事；没直接说到的（权限、配置、约定）就回「我这边没记着」，别把别的日子拼过来："]
         for h in picked:
-            lines.append("- [%s · %s] %s：%s" % (h["when"], h["where"], h["speaker"], h["text"]))
-        if len(terms) > 1:
-            lines.append("（把「%s」也当「%s」一起翻了。）" % (kw, "、".join(t for t in terms if t != kw)))
+            lines.append("- [%s · %s] %s%s：%s" % (h["when"], _mask(h["where"]),
+                         _mask(h["score"][1]), _flat(_mask(str(h["speaker"])),40), h["text"]))
+        if getattr(search,"incomplete",False):
+            lines.append("有些旧记录没能核对。")
+        if any(h["score"][0][0] == 1 for h in picked):
+            lines.append("部分命中只作线索，不能把几条拼成一次经历。")
         lines.append("（如果问的人不是当事人，只说「我这边没记着」。）")
         return "\n".join(lines)
 

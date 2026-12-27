@@ -352,7 +352,8 @@ class Store:
                 continue
             included = set()
             origin = {'date': record['started_at'], 'round': record['id'],
-                      'memory_status': record['memory_status']}
+                      'round_memory_status': record['memory_status'], 'memory_choice':record.get('memory_choice','unknown'),
+                      'memory_status': 'not_selected'}
             for row in record.get('selected', []):
                 if row['bvid'] in included or needle not in json.dumps(row, ensure_ascii=False).casefold():
                     continue
@@ -364,8 +365,12 @@ class Store:
                 if any(item['status'] == 'written' and item.get('key') == identity
                        for item in record.get('memory_items', [])):
                     status = 'written'
+                if not status and identity and identity in record.get('memory_written',[]):
+                    status='written'
+                if not status and not record.get('memory_choice') and record.get('memory_status') not in ('not_selected',None):
+                    status='unverified'
                 result.append({**origin, **row, 'selection_status': 'selected',
-                               **({'memory_status': status} if status else {})})
+                               'memory_status': status or 'not_selected'})
                 if len(result) >= limit:
                     return result
             sources = {'subtitle': '公开字幕', 'description': '简介', 'frames': '公开预览画面'}

@@ -17,7 +17,7 @@ const waved = `
     vec4 a=vec4(.061,.035,.019,.009);
     vec4 phase=p.x*kx+p.y*kz-clock*vec4(1.04,1.46,1.71,2.12);
     float height=dot(a,sin(phase));
-    vec2 outside=max(max(vec2(-5.,-11.)-p,p-vec2(19.,${stair.entry.toFixed(2)})),0.);
+    vec2 outside=max(max(vec2(-5.,-11.)-p,p-vec2(26.,${stair.entry.toFixed(2)})),0.);
     float distanceToShore=length(outside);
     float shore=clamp(distanceToShore/1.8,0.,1.);
     float gain=shore*shore*(3.-2.*shore);
@@ -80,7 +80,7 @@ const surfaceFragment = waved + environment + `
   void main(){
     vec2 p=pos.xz;
     if(p.y>=-11.05 && p.y<${stair.entry.toFixed(2)} && p.x>=0. && p.x<=13.2)discard;
-    if(p.y>=bank[0].x && p.y<${stair.entry.toFixed(2)} && p.x>-8. && p.x<21.){
+    if(p.y>=bank[0].x && p.y<${stair.entry.toFixed(2)} && p.x>-8. && p.x<30.){
       for(int i=1;i<${bankOutline.length};i++){
         if(p.y<=bank[i].x){
           float t=(p.y-bank[i-1].x)/(bank[i].x-bank[i-1].x);
@@ -210,7 +210,6 @@ export function createLagoon(world) {
   addKelp(group,U);addCanopy(group,U);addWaterColumn(group,U);
   const swim=createSchool(group,U),pass=createVisitors(group,U);
   const offshore=buildOffshore(group,U.daylight.value);
-  let origin;
   return {
     ready:Promise.all(jobs),
     hour(h){
@@ -221,9 +220,8 @@ export function createLagoon(world) {
     },
     frame(ms,cameraPosition){
       const epoch=ms>1e11?ms:performance.timeOrigin+ms;
-      // Keep oscillator inputs small without jumping at midnight in an open tab.
-      if(origin===undefined)origin=Math.floor(epoch/86400000)*86400;
-      const t=epoch/1000-origin;
+      // All observers, even those opening after midnight, share the same tidal phase.
+      const t=epoch/1000-1798243200;
       U.clock.value=t;swim(t);pass(t);
       offshore(epoch / 1000, cameraPosition?.y >= mainFloorY);
     }

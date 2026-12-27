@@ -15,6 +15,9 @@ import os
 from pathlib import Path
 import re
 import socket
+import tempfile
+from .window import generation
+from . import transport_safe as _pictures
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -127,12 +130,24 @@ def save_png_bytes(raw_bytes: bytes, target_path: Path) -> Path:
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         png_bytes = buf.getvalue()
-    tmp = target_path.with_suffix(".png.tmp")
-    with tmp.open("wb") as f:
-        f.write(png_bytes)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, target_path)
+    # 同名并发不能覆盖另一张新画。Windows 上 rename 不替换同名文件。
+    with tempfile.NamedTemporaryFile(dir=target_path.parent, suffix=".png.tmp", delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(png_bytes)
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            f.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        if os.name == "nt":
+            os.rename(tmp,target_path)
+        else:
+            os.link(tmp,target_path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return target_path
 
 
@@ -167,22 +182,24 @@ def image_to_png_data_url(image_path: Path, max_side: int = 1024) -> str:
 def _is_safe_public_url(url: str) -> bool:
     try:
         parsed = urlsplit(url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.password is not None:
             return False
         host = parsed.hostname.strip().lower()
         if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host.endswith(".local"):
             return False
         try:
             ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            if not ip.is_global or ip.is_multicast:
                 return False
         except ValueError:
             # Domain name: verify resolved IPs are public
             infos = socket.getaddrinfo(host, None)
+            if not infos:
+                return False
             for info in infos:
                 ip_str = info[4][0]
                 ip = ipaddress.ip_address(ip_str)
-                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                if not ip.is_global or ip.is_multicast:
                     return False
         return True
     except Exception:
@@ -190,20 +207,8 @@ def _is_safe_public_url(url: str) -> bool:
 
 
 async def download_public_image(url: str) -> bytes:
-    if not await asyncio.to_thread(_is_safe_public_url, url):
-        raise ValueError("unsafe_image_url")
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-    }
-    if "hdslb.com" in url or "bilibili.com" in url:
-        headers["Referer"] = "https://www.bilibili.com/"
-    async with httpx.AsyncClient(trust_env=True, follow_redirects=True) as client:
-        resp = await client.get(url, headers=headers, timeout=30.0)
-        resp.raise_for_status()
-        raw = resp.content
-        if len(raw) < 256 or len(raw) > MAX_DOWNLOAD_BYTES:
-            raise ValueError("invalid_image_size")
-        return raw
+    """聊天、素材等外部 URL 只走普通公网校验，无供应商授权。"""
+    return await _pictures.download(url,MAX_DOWNLOAD_BYTES)
 
 
 def _extract_image_url(payload: Any) -> str:
@@ -230,12 +235,69 @@ def _extract_image_url(payload: Any) -> str:
     return ""
 
 
-async def _download_image(client: httpx.AsyncClient, url: str) -> bytes:
-    resp = await client.get(url, timeout=45.0, follow_redirects=True)
-    resp.raise_for_status()
-    if len(resp.content) < 512:
+_PAINT_NOTES = {
+    "fake_ip_detected": "出图地址遇到代理虚拟 IP，未下载",
+    "image_real_dns_failed": "代理下无法确认出图地址的真实公网 IP",
+    "unsafe_image_url": "出图地址未通过安全检查",
+    "image_redirect_denied": "图片跳转地址未通过安全检查",
+    "too_many_redirects": "图片跳转次数过多",
+    "image_dns_failed": "无法解析图片地址",
+    "image_download_timeout": "图片下载超时",
+    "image_download_failed": "图片下载连接失败",
+    "image_http_error": "图片服务器未返回可用图片",
+    "invalid_image_size": "图片大小不符合要求",
+    "image_encoding": "图片传输格式不支持",
+    "provider_poll_timeout": "等候出图超时",
+    "provider_http_error": "生成服务返回错误",
+    "provider_timeout": "生成服务请求超时",
+    "generation_budget_exhausted": "本阶段可用时间已用完",
+    "invalid_response": "生成服务响应无法解析",
+    "generation_failed": "没有取得可用结果",
+}
+
+def _failure_code(exc):
+    if isinstance(exc,_pictures.PictureFailure) and exc.code in _PAINT_NOTES:
+        return exc.code
+    if isinstance(exc,TimeoutError):
+        if str(exc).startswith("modelscope_poll_timeout:"):
+            return "provider_poll_timeout"
+        return "generation_budget_exhausted"
+    if isinstance(exc,httpx.TimeoutException):
+        return "provider_timeout"
+    if isinstance(exc,httpx.HTTPStatusError):
+        return "provider_http_error"
+    if isinstance(exc,json.JSONDecodeError):
+        return "invalid_response"
+    return "generation_failed"
+
+class GenerationFailed(RuntimeError):
+    def __init__(self, failures):
+        self.failures=tuple(failures)
+        super().__init__("all_image_engines_failed")
+    def describe(self):
+        return "，".join(provider+" "+_PAINT_NOTES[code] for provider,code in self.failures)
+
+async def _download_image(client: httpx.AsyncClient, url: str, *, source: str) -> bytes:
+    t0=time.monotonic()
+    reason="cancelled"
+    try:
+        raw = await _pictures.download(url,MAX_DOWNLOAD_BYTES,source=source)
+        reason="ok"
+    except Exception as exc:
+        reason=_failure_code(exc)
+        raise
+    finally:
+        try:
+            host=urlsplit(url).hostname or ""
+            label=host if host in _pictures.ORIGINS.get(source,()) else "other"
+            logger.log(logging.INFO if reason=="ok" else logging.WARNING,
+                "yueyue_paint download source=%s host=%s status=%s ms=%d",
+                source,label,reason,int((time.monotonic()-t0)*1000))
+        except Exception:
+            pass
+    if len(raw) < 512:
         raise RuntimeError("downloaded_image_too_small")
-    return resp.content
+    return raw
 
 
 async def _gen_modelscope_one(
@@ -265,7 +327,7 @@ async def _gen_modelscope_one(
 
     direct_url = _extract_image_url(data)
     if direct_url:
-        raw = await _download_image(client, direct_url)
+        raw = await _download_image(client, direct_url, source="modelscope")
         return raw, f"modelscope:{model}"
 
     task_id = str(data.get("task_id") or "").strip()
@@ -280,12 +342,15 @@ async def _gen_modelscope_one(
     interval = max(1.0, float(poll_interval))
     last_status = "PENDING"
     while time.monotonic() < deadline:
-        await asyncio.sleep(interval)
-        res = await client.get(
-            MODELSCOPE_TASK_URL.format(task_id=task_id),
-            headers=poll_headers,
-            timeout=20.0,
-        )
+        await asyncio.sleep(min(interval, max(0.,deadline-time.monotonic())))
+        left = deadline-time.monotonic()
+        if left <= 0:
+            break
+        async with asyncio.timeout(left):
+            res = await client.get(
+                MODELSCOPE_TASK_URL.format(task_id=task_id),
+                headers=poll_headers, timeout=min(20.,left),
+            )
         res.raise_for_status()
         payload = res.json()
         status = str(payload.get("task_status") or payload.get("status") or "").upper()
@@ -294,7 +359,7 @@ async def _gen_modelscope_one(
             url = _extract_image_url(payload)
             if not url:
                 raise RuntimeError("modelscope_succeed_no_url")
-            raw = await _download_image(client, url)
+            raw = await _download_image(client, url, source="modelscope")
             return raw, f"modelscope:{model}"
         if status in ("FAILED", "CANCELED", "CANCELLED"):
             err = payload.get("errors") or payload.get("message") or status
@@ -323,12 +388,14 @@ async def _gen_zhipu(
             url = _extract_image_url(payload)
             if not url:
                 raise RuntimeError(f"zhipu_no_image_url:{str(payload)[:160]}")
-            raw = await _download_image(client, url)
+            raw = await _download_image(client, url, source="zhipu")
             return raw, f"zhipu:{model}"
         except Exception as exc:
             last_exc = exc
-            if attempt == 0:
-                await asyncio.sleep(2.0)
+            # 只有连接未建立时才能重试，发送后读超时不重复提交同一画笔。
+            if attempt or not isinstance(exc, (httpx.ConnectError,httpx.ConnectTimeout)):
+                raise
+            await asyncio.sleep(2.0)
     assert last_exc is not None
     raise last_exc
 
@@ -350,7 +417,7 @@ async def _gen_siliconflow(
     url = _extract_image_url(payload)
     if not url:
         raise RuntimeError(f"siliconflow_no_image_url:{str(payload)[:160]}")
-    raw = await _download_image(client, url)
+    raw = await _download_image(client, url, source="siliconflow")
     return raw, f"siliconflow:{model}"
 
 
@@ -360,6 +427,15 @@ async def generate_image_with_fallback(
     """Try ModelScope async first, then fallback to Zhipu / SiliconFlow."""
     styled_prompt = build_styled_prompt(scene, cfg.get("style_base", DEFAULT_STYLE_BASE))
     errors: list[str] = []
+    failures: list[tuple[str,str]] = []
+    def failed(source, exc):
+        code=_failure_code(exc)
+        failures.append((source,code))
+        errors.append(source+" "+code)
+        try:
+            logger.warning("yueyue_paint generation source=%s reason=%s",source,code)
+        except Exception:
+            pass
 
     async with httpx.AsyncClient(trust_env=True) as client:
         ms_token = str(cfg.get("modelscope_token") or "").strip()
@@ -369,45 +445,46 @@ async def generate_image_with_fallback(
             poll_interval = float(cfg.get("modelscope_poll_interval") or 3)
             poll_timeout = float(cfg.get("modelscope_poll_timeout") or 90)
             try:
-                raw, engine = await _gen_modelscope_one(
+                clock = cfg.get("_paint_clock")
+                hold = 0.0
+                if clock and (cfg.get("zhipu_api_key") or cfg.get("siliconflow_api_key")):
+                    hold = min(38.,clock.left(True)*.26)
+                raw, engine = await generation(cfg,"primary",lambda: _gen_modelscope_one(
                     client, ms_token, primary_model, styled_prompt, loras, poll_interval, poll_timeout
-                )
+                ),hold)
                 return raw, engine, errors
             except Exception as exc:
-                errors.append(f"modelscope({primary_model}): {type(exc).__name__}: {str(exc)[:120]}")
-                logger.warning("yueyue_paint: primary modelscope failed: %s", errors[-1])
+                failed("魔搭",exc)
 
         zp_key = str(cfg.get("zhipu_api_key") or "").strip()
         if zp_key:
             zp_model = str(cfg.get("zhipu_image_model") or "cogview-3-flash").strip()
             try:
-                raw, engine = await _gen_zhipu(client, zp_key, zp_model, styled_prompt)
+                raw, engine = await generation(cfg,"backup",lambda: _gen_zhipu(client, zp_key, zp_model, styled_prompt))
                 return raw, engine, errors
             except Exception as exc:
-                errors.append(f"zhipu({zp_model}): {type(exc).__name__}: {str(exc)[:120]}")
-                logger.warning("yueyue_paint: zhipu fallback failed: %s", errors[-1])
+                failed("智谱",exc)
 
         sf_key = str(cfg.get("siliconflow_api_key") or "").strip()
         if sf_key:
             sf_model = str(cfg.get("siliconflow_image_model") or "Kwai-Kolors/Kolors").strip()
             try:
-                raw, engine = await _gen_siliconflow(client, sf_key, sf_model, styled_prompt)
+                raw, engine = await generation(cfg,"alternate",lambda: _gen_siliconflow(client, sf_key, sf_model, styled_prompt))
                 return raw, engine, errors
             except Exception as exc:
-                errors.append(f"siliconflow({sf_model}): {type(exc).__name__}: {str(exc)[:120]}")
-                logger.warning("yueyue_paint: siliconflow fallback failed: %s", errors[-1])
+                failed("硅基流动",exc)
 
         fb_model = str(cfg.get("modelscope_image_fallback_model") or "").strip()
         if ms_token and fb_model and fb_model != str(cfg.get("modelscope_image_model") or "").strip():
             try:
-                raw, engine = await _gen_modelscope_one(
+                raw, engine = await generation(cfg,"alternate_ms",lambda: _gen_modelscope_one(
                     client, ms_token, fb_model, styled_prompt, {}, 3.0, 35.0
-                )
+                ))
                 return raw, engine, errors
             except Exception as exc:
-                errors.append(f"modelscope({fb_model}): {type(exc).__name__}: {str(exc)[:120]}")
+                failed("魔搭备选",exc)
 
-    raise RuntimeError("all_image_engines_failed: " + " | ".join(errors or ["no_api_key"]))
+    raise GenerationFailed(failures or [("画笔","generation_failed")])
 
 
 def _extract_chat_text(payload: Any) -> str:
@@ -514,7 +591,7 @@ async def _run_vlm_chain(
                 )
                 return text, f"{name}:{model}"
             except Exception as exc:
-                logger.warning("yueyue_paint: %s VLM failed (%s: %s)", name, type(exc).__name__, str(exc)[:160])
+                logger.warning("yueyue_paint: %s VLM failed (%s)", name, type(exc).__name__)
     return "", "unavailable"
 
 
@@ -593,24 +670,31 @@ async def generate_image_with_reference(
                 poll_interval = float(cfg.get("modelscope_poll_interval") or 3)
                 poll_timeout = float(cfg.get("modelscope_edit_poll_timeout") or 75)
                 async with httpx.AsyncClient(trust_env=True) as client:
-                    raw, engine = await _gen_modelscope_one(
+                    clock = cfg.get("_paint_clock")
+                    hold = min(50.,clock.left(True)*.42) if clock else 0
+                    raw, engine = await generation(cfg,"edit",lambda: _gen_modelscope_one(
                         client, ms_token, edit_model, styled_prompt, None,
                         poll_interval, poll_timeout, image_data_url=png_data_url,
-                    )
+                    ),hold)
                 return raw, engine, "edit", errors
             except Exception as exc:
-                err = f"edit({edit_model}): {type(exc).__name__}: {str(exc)[:120]}"
+                err = "edit: "+_failure_code(exc)
                 errors.append(err)
                 logger.warning("yueyue_paint: Channel A edit failed, falling back to VLM fused sketch: %s", err)
 
     # Channel B: send BOTH reference image and Yueyue's text scene to VLM to fuse into one cohesive prompt
-    fused_scene, vlm_used = await fuse_reference_and_scene_with_vlm(ref_path, scene, cfg)
+    try:
+        clock = cfg.get("_paint_clock")
+        hold = min(30.,clock.left(True)*.70) if clock else 0
+        fused_scene, vlm_used = await generation(cfg,"sketch",lambda: fuse_reference_and_scene_with_vlm(ref_path,scene,cfg),hold,20.)
+    except Exception:
+        fused_scene, vlm_used = "", "unavailable"
     if not fused_scene or vlm_used == "unavailable":
         saved_summary = str(ref_info.get("vision_summary") or "").strip()
         if saved_summary and "未成功" not in saved_summary:
             fused_scene = f"{scene}，保留画面主体与氛围：{saved_summary}"
         else:
-            fused_scene = scene
+            raise RuntimeError("reference_not_verified")
 
     raw, engine, gen_errs = await generate_image_with_fallback(fused_scene, cfg)
     errors.extend(gen_errs)
@@ -782,7 +866,7 @@ def find_local_image_in_roots(query: str, cfg: dict[str, Any]) -> tuple[Path, st
             return direct.resolve(), kind
         matches = [
             p for p in root.iterdir()
-            if p.is_file() and p.suffix.lower() in IMAGE_EXTS and q_low in p.name.casefold()
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTS and q_low in p.name.casefold() and _is_under_dir(p,root)
         ]
         if matches:
             matches.sort(key=lambda p: p.stat().st_mtime, reverse=True)
@@ -821,7 +905,9 @@ def resolve_reference_from_stores(
     ]
     for m in reversed(fuzzy_mat):
         fp = Path(str(m.get("file_path") or ""))
-        if fp.is_file():
+        if fp.is_file() and fp.suffix.lower() in IMAGE_EXTS and any(_is_under_dir(fp,root) for root in (
+                Path(str(cfg.get("materials_dir") or DEFAULT_MATERIALS_DIR)),
+                Path(str(cfg.get("album_dir") or DEFAULT_ALBUM_DIR)),Path(str(cfg.get("drawer_dir") or DEFAULT_DRAWER_DIR)))):
             return {
                 "path": fp,
                 "title": str(m.get("title") or fp.stem),
@@ -855,7 +941,9 @@ def resolve_reference_from_stores(
     ]
     for a in reversed(fuzzy_alb):
         fp = Path(str(a.get("file_path") or ""))
-        if fp.is_file():
+        if fp.is_file() and fp.suffix.lower() in IMAGE_EXTS and any(_is_under_dir(fp,root) for root in (
+                Path(str(cfg.get("materials_dir") or DEFAULT_MATERIALS_DIR)),
+                Path(str(cfg.get("album_dir") or DEFAULT_ALBUM_DIR)),Path(str(cfg.get("drawer_dir") or DEFAULT_DRAWER_DIR)))):
             return {
                 "path": fp,
                 "title": str(a.get("title") or fp.stem),

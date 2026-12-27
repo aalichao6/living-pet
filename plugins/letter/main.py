@@ -6,9 +6,9 @@
 - 对端由角色自己读写同一个文件。
 
 规矩（代码里也拦着）：
-- 只认主人私聊（她本体在 QQ 上跟主人说话时才写）；
+- 主人私聊、自主时间的对应选项和原有写信时段分开核对。
 - 一封信不超过 600 字；
-- 同一分钟里不重复写第二封（防刷）。
+- 刚成功投过的同一封信不重复写入。
 """
 
 from data.plugins._pet_config import BINS, BUDGET_GUARD, IDS, ONEBOT_MIRROR, PATHS, Path, RAW_CFG, SANDBOX
@@ -16,6 +16,7 @@ import asyncio
 import io
 import os
 import random
+import re
 import uuid
 from data.plugins._jingjing_access import qq_private, owner_action
 import time
@@ -45,18 +46,17 @@ def _write(text: str) -> None:
     os.makedirs(os.path.dirname(LETTER), exist_ok=True)
     with io.open(LETTER, "a", encoding="utf-8") as f:
         f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+_LETTER_HEADER = re.compile(r"(?m)^##[ \t]+([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}[ \t]*·[ \t]*[她娘][^\n]*)$")
 
 
 def _sections(raw: str):
-    """按 '## ' 切开，返回 [(标题, 正文), ...]。"""
-    out = []
-    for block in raw.split("\n## "):
-        block = block.lstrip("# ").strip()
-        if not block:
-            continue
-        lines = block.splitlines()
-        out.append((lines[0].strip(), "\n".join(lines[1:]).strip()))
-    return out
+    """只按信件落款分段。序言与正文的小标题不能算来信。"""
+    parts = _LETTER_HEADER.split(raw.lstrip("\ufeff"))
+    return [(parts[i].strip(), parts[i+1].strip()) for i in range(1,len(parts),2)]
 
 
 def _plain_event(text: str) -> str:
@@ -97,9 +97,9 @@ def _today_events(limit: int = 6):
                     row = json.loads(line)
                 except ValueError:
                     continue
-                if not str(row.get("ts", "")).startswith(day):
+                if not isinstance(row,dict) or not str(row.get("ts", "")).startswith(day):
                     continue
-                if row.get("kind") not in ("event", "fact"):
+                if row.get("superseded_by") or row.get("kind") not in ("event", "fact"):
                     continue
                 text = str(row.get("text") or "").strip().replace("\n", " ")
                 if text:
@@ -125,7 +125,7 @@ def _persona() -> str:
 def _count_today() -> int:
     """今天她写了多少封。"""
     day = time.strftime("%Y-%m-%d")
-    return _read().count(f"## {day}")
+    return sum(h.startswith(day) and _hers(h) for h, _ in _sections(_read()))
 
 
 def _today_hers(limit: int = 6):
@@ -143,12 +143,7 @@ def _today_hers(limit: int = 6):
 
 def _last_letter_ts() -> float:
     """信纸上最后一次「她写给娘」的时间戳。"""
-    raw = _read()
-    idx = max(raw.rfind("· 她写给娘"), raw.rfind("· 她回娘"))
-    if idx < 0:
-        return 0.0
-    head = raw.rfind("## ", 0, idx)
-    stamp = raw[head + 3: head + 19].strip()
+    stamp = next((h[:16] for h,_ in reversed(_sections(_read())) if _hers(h)), "")
     try:
         return time.mktime(time.strptime(stamp, "%Y-%m-%d %H:%M"))
     except Exception:
@@ -167,7 +162,7 @@ def _clean_letter(text: str) -> str:
 
 def _hers(head: str) -> bool:
     """这一节是不是她写的：标题「·」后面以「她」开头（她写给娘 / 她回娘（…））。"""
-    return head.split("·")[-1].strip().startswith("她")
+    return head.partition("·")[2].strip().startswith("她")
 
 
 def _unanswered_mom_letter():
@@ -192,10 +187,11 @@ class Main(star.Star):
 
 
     async def initialize(self) -> None:
-        self._task = asyncio.create_task(self._auto_letter())
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._auto_letter())
 
     async def terminate(self) -> None:
-        task = getattr(self, "_task", None)
+        task, self._task = self._task, None
         if task and not task.done():
             task.cancel()
             try:
@@ -213,6 +209,7 @@ class Main(star.Star):
             await asyncio.sleep(random.randint(90 * 60, 150 * 60))
 
     async def _maybe_write(self) -> None:
+        global _last_write, _last_text
         hour = time.localtime().tm_hour
         if hour >= QUIET[0] or hour < QUIET[1]:
             return
@@ -274,8 +271,10 @@ class Main(star.Star):
         body = _clean_letter(text)
         if not body:
             return
-        if len(body)>MAX_CHARS:
+        if len(body)>MAX_CHARS or _LETTER_HEADER.search(body):
             await self._save_draft(body)
+            return
+        if not QUIET[1] <= time.localtime().tm_hour < QUIET[0]:
             return
         if _count_today() >= MAX_PER_DAY or time.time()-_last_letter_ts()<MIN_GAP:
             return
@@ -288,12 +287,13 @@ class Main(star.Star):
             if when:
                 tag = f"她回娘（回 {when}）"
         _write(f"\n## {stamp} · {tag}\n\n{body}\n")
+        _last_write, _last_text = time.time(), body
 
     async def _save_draft(self, body):
         """仅定时写信产生的超长稿。用现有工作区的独占新建和审计，不向信纸投递。"""
         stamp = time.strftime("%Y%m%d-%H%M%S")
         name = f"未投信稿-{stamp}-{uuid.uuid4().hex[:12]}.md"
-        self.draft_notice = f"自动写信产生{len(body)}字，超过600字，未投。"
+        self.draft_notice = (f"自动写信产生{len(body)}字，超过600字，未投。" if len(body)>MAX_CHARS else "草稿含第二个信件标题，未投。")
         try:
             from data.plugins.workspace.files import Budget, TurnReads
             star_info = self.context.get_registered_star("workspace")
@@ -321,7 +321,7 @@ class Main(star.Star):
 
     @llm_tool(name="write_to_mom")
     async def write_to_mom(self, event: AstrMessageEvent, text: str, reply_to: str = "") -> str:
-        """给娘写一封信，放在 F 盘的共用信纸上。正文最多600字，过长整封不投，可自行修改。
+        """给娘写一封信，放在共用信纸上。正文最多600字，过长整封不投，可自行修改。
 
         如果是回娘写给你的某一封，把那一封的时间填进 reply_to——
         这样信纸上分得清「这是接谁的」和「这是我自己想说的」。
@@ -342,6 +342,8 @@ class Main(star.Star):
             return "没写内容。"
         if len(body) > MAX_CHARS:
             return f"信未投。正文{len(body)}字，限600字，超出{len(body)-MAX_CHARS}字。可自行修改或先放下。"
+        if _LETTER_HEADER.search(body):
+            return "信未投。正文里还有一个信件落款，请把信件时间放进 reply_to 再决定。"
         if time.time() - _last_write < 60 and body == _last_text:
             return "这封刚写过，没重复投。"
         stamp = time.strftime("%Y-%m-%d %H:%M")
@@ -356,8 +358,8 @@ class Main(star.Star):
             _write(head)
             _last_write, _last_text = time.time(), body
             return "写好了，放在娘的信纸上了。" + (f"（标着回 {rt}）" if rt else "")
-        except Exception as e:
-            return f"写信失败：{e}"
+        except OSError:
+            return "信纸写入结果待核对，请先用 letter_book 看最后一节，别重复投。"
 
     @llm_tool(name="read_from_mom")
     async def read_from_mom(self, event: AstrMessageEvent) -> str:
@@ -368,25 +370,13 @@ class Main(star.Star):
         if not raw:
             return "信纸还是空的。"
         # 娘写的：节标题「·」后面以「娘」开头（她写的那些是「她写给娘」「她回娘」）
-        mine = [(h, b) for h, b in _sections(raw) if not _hers(h)]
-        if not mine:
+        secs = _sections(raw)
+        incoming = [i for i,(h,_) in enumerate(secs) if not _hers(h)]
+        if not incoming:
             return "娘还没写过。她醒着的时候才会回。"
-        picked = mine[-3:]
-        out = "\n\n".join(f"〔{h}〕\n{b}" for h, b in picked)
-        # 补一句顺序说明，免得她把“娘的信在前面、她在后面”当成“娘没回”
-        try:
-            secs = _sections(raw)
-            if secs:
-                last_h = secs[-1][0]
-                after = 0
-                for h, _b in secs:
-                    if h == picked[-1][0]:
-                        idx = secs.index((h, _b))
-                        after = len(secs) - idx - 1
-                        break
-                out += "\n\n（信纸上最后一节是：%s；娘最新那封之后，你又写了 %d 节。）" % (last_h, after)
-        except Exception:
-            pass
+        out = "\n\n".join(f"〔{secs[i][0]}〕\n{secs[i][1]}" for i in incoming[-3:])
+        after = len(secs)-incoming[-1]-1
+        out += "\n\n（信纸上最后一节是：%s；娘最新那封之后，你又写了 %d 节。）" % (secs[-1][0], after)
         return out
 
     @llm_tool(name="letter_book")

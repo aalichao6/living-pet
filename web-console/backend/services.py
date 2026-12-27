@@ -973,6 +973,8 @@ def get_room_wardrobe() -> dict[str, Any]:
         {"id": "claude_hoodie", "label": "小黄花卫衣套", "short": "小黄花卫衣", "desc": "米白拉链连帽卫衣与小黄花配饰", "builtin": True},
         {"id": "snow_whale", "label": "雪落鲸背（冬夜暖光）", "short": "雪落鲸背", "desc": "白色毛绒贝雷帽与雪花冬日披肩", "builtin": True},
         {"id": "song_whale", "label": "春和景明-百褶藏鲸", "short": "百褶藏鲸", "desc": "宋制海浪刺绣长褙子与百迭裙", "builtin": True},
+        {"id": "xmas_cloak", "label": "糖霜小鲸", "short": "糖霜小鲸", "desc": "红白毛绒边圣诞小斗篷与圣诞帽", "builtin": True},
+        {"id": "fluff_whale", "label": "雪绒鲸", "short": "雪绒鲸", "desc": "斜领米白粗针织毛衣与蓝毛球毛线帽", "builtin": True},
     ]
     if engine_out and isinstance(engine_out.get("home"), dict):
         life = engine_out["home"].get("life") or {}

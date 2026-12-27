@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "name": "海风甜品店",
+  "items": [
+    {
+      "id": "strawberry_cake",
+      "label": "草莓味蛋糕",
+      "short": "草莓蛋糕",
+      "feel": "现做的",
+      "unit": "一块",
+      "price": 20,
+      "hunger": 0.22,
+      "eatMs": 8000,
+      "desc": "松软海绵胚配鲜奶油与新鲜草莓，现切装盒",
+      "aliases": [
+        "strawberry_cake",
+        "cake",
+        "草莓味蛋糕",
+        "草莓蛋糕",
+        "草莓奶油蛋糕",
+        "奶油蛋糕",
+        "蛋糕"
+      ]
+    },
+    {
+      "id": "egg_tart",
+      "label": "蛋挞",
+      "short": "蛋挞",
+      "feel": "刚出炉的",
+      "unit": "一只",
+      "price": 10,
+      "hunger": 0.14,
+      "eatMs": 6000,
+      "desc": "金黄酥脆千层挞皮配焦糖奶香嫩滑蛋液",
+      "aliases": [
+        "egg_tart",
+        "tart",
+        "eggtart",
+        "蛋挞",
+        "葡式蛋挞",
+        "烤蛋挞",
+        "现烤蛋挞"
+      ]
+    },
+    {
+      "id": "dumplings",
+      "label": "饺子",
+      "short": "饺子",
+      "feel": "热腾腾的",
+      "unit": "一份",
+      "price": 10,
+      "hunger": 0.22,
+      "eatMs": 8000,
+      "desc": "现包现煮，薄皮小饺子盛在白瓷盘里，配一碟香醋",
+      "aliases": [
+        "dumplings",
+        "dumpling",
+        "jiaozi",
+        "饺子",
+        "水饺",
+        "热饺子"
+      ]
+    },
+    {
+      "id": "whale_cookie",
+      "label": "鲸尾曲奇",
+      "short": "鲸尾曲奇",
+      "unit": "一块",
+      "price": 6,
+      "hunger": 0.09,
+      "feel": "酥脆的",
+      "desc": "鲸尾形黄油曲奇，尾尖蘸了一点黑巧克力。",
+      "eatMs": 7000,
+      "aliases": [
+        "whale_cookie",
+        "鲸尾曲奇",
+        "鲸鱼曲奇",
+        "曲奇",
+        "饼干",
+        "黄油曲奇",
+        "cookie"
+      ]
+    },
+    {
+      "id": "salt_bagel",
+      "label": "海盐贝果",
+      "short": "海盐贝果",
+      "unit": "一个",
+      "price": 8,
+      "hunger": 0.17,
+      "feel": "有嚼劲的",
+      "desc": "麦香小贝果，烤脆的面皮上撒了海盐和芝麻。",
+      "eatMs": 7000,
+      "aliases": [
+        "salt_bagel",
+        "海盐贝果",
+        "贝果",
+        "海盐面包",
+        "bagel"
+      ]
+    },
+    {
+      "id": "croissant",
+      "label": "蜂蜜可颂",
+      "short": "蜂蜜可颂",
+      "unit": "一只",
+      "price": 9,
+      "hunger": 0.16,
+      "feel": "酥松的",
+      "desc": "刷过薄薄一层蜂蜜，掰开能看见黄油酥皮。",
+      "eatMs": 7000,
+      "aliases": [
+        "croissant",
+        "蜂蜜可颂",
+        "可颂",
+        "牛角包",
+        "蜂蜜牛角包"
+      ]
+    },
+    {
+      "id": "matcha_mochi",
+      "label": "抹茶大福",
+      "short": "抹茶大福",
+      "unit": "一份",
+      "price": 11,
+      "hunger": 0.13,
+      "feel": "软糯的",
+      "desc": "糯米皮裹住抹茶奶油与红豆沙，薄薄一层茶粉。",
+      "eatMs": 7000,
+      "aliases": [
+        "matcha_mochi",
+        "抹茶大福",
+        "大福",
+        "抹茶麻薯",
+        "麻薯",
+        "mochi"
+      ]
+    },
+    {
+      "id": "blueberry_donut",
+      "label": "蓝莓甜甜圈",
+      "short": "蓝莓甜甜圈",
+      "unit": "一个",
+      "price": 12,
+      "hunger": 0.15,
+      "feel": "酸甜的",
+      "desc": "蓝莓果酱淋面，点了几颗鲜蓝莓和糖针。",
+      "eatMs": 7000,
+      "aliases": [
+        "blueberry_donut",
+        "蓝莓甜甜圈",
+        "甜甜圈",
+        "蓝莓圈",
+        "donut"
+      ]
+    },
+    {
+      "id": "mango_ice",
+      "label": "芒果冰淇淋",
+      "short": "芒果冰淇淋",
+      "unit": "一杯",
+      "price": 14,
+      "hunger": 0.13,
+      "feel": "冰凉的",
+      "desc": "双球芒果冰淇淋配香草奶霜和一片威化。",
+      "eatMs": 7000,
+      "aliases": [
+        "mango_ice",
+        "芒果冰淇淋",
+        "冰淇淋",
+        "芒果冰",
+        "冰激凌",
+        "芒果冰激凌",
+        "ice_cream"
+      ]
+    },
+    {
+      "id": "peach_yogurt",
+      "label": "蜜桃酸奶杯",
+      "short": "蜜桃酸奶杯",
+      "unit": "一杯",
+      "price": 15,
+      "hunger": 0.16,
+      "feel": "清爽的",
+      "desc": "蜜桃丁、酸奶和脆燕麦层层叠在小杯里。",
+      "eatMs": 7000,
+      "aliases": [
+        "peach_yogurt",
+        "蜜桃酸奶杯",
+        "桃子酸奶",
+        "蜜桃酸奶",
+        "酸奶",
+        "酸奶杯",
+        "yogurt"
+      ]
+    },
+    {
+      "id": "shrimp_rice",
+      "label": "鲜虾饭团",
+      "short": "鲜虾饭团",
+      "unit": "一个",
+      "price": 12,
+      "hunger": 0.23,
+      "feel": "温热的",
+      "desc": "捏成三角的米饭，包着鲜虾，外面裹一片海苔。",
+      "eatMs": 9000,
+      "aliases": [
+        "shrimp_rice",
+        "鲜虾饭团",
+        "饭团",
+        "虾仁饭团",
+        "虾饭团",
+        "onigiri"
+      ]
+    },
+    {
+      "id": "cheese_sandwich",
+      "label": "芝士三明治",
+      "short": "芝士三明治",
+      "unit": "一份",
+      "price": 16,
+      "hunger": 0.27,
+      "feel": "热乎乎的",
+      "desc": "烤吐司夹着融化的芝士、番茄和脆生菜。",
+      "eatMs": 9000,
+      "aliases": [
+        "cheese_sandwich",
+        "芝士三明治",
+        "三明治",
+        "芝士吐司",
+        "奶酪三明治",
+        "sandwich"
+      ]
+    },
+    {
+      "id": "chongqing_noodles",
+      "label": "重庆小面（牛肉）",
+      "short": "重庆牛肉小面",
+      "unit": "一碗",
+      "price": 25,
+      "hunger": 0.35,
+      "feel": "热辣鲜香的",
+      "desc": "劲道碱水面浸在红亮麻辣汤底里，铺满软烂卤牛肉块，配青菜、花生碎和葱花。",
+      "eatMs": 10000,
+      "aliases": [
+        "chongqing_noodles",
+        "chongqing_beef_noodles",
+        "beef_noodles",
+        "noodles",
+        "重庆小面（牛肉）",
+        "重庆小面(牛肉)",
+        "重庆牛肉小面",
+        "牛肉重庆小面",
+        "牛肉小面",
+        "重庆小面",
+        "牛肉面",
+        "小面"
+      ]
+    }
+  ]
+}
